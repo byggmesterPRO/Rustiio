@@ -24,16 +24,20 @@
     const x = data.length > 1 ? 100 : 0
     return { x: x.toFixed(2), y: (height - ratio * height).toFixed(2) }
   })
+
+  /// Ravna linija (RAM stoji na istom postotku) ne treba ispunu — inače je
+  /// graf veliki sivi pravougaonik, a ne kretanje.
+  const ispunjen = $derived(new Set(data.map((value) => Math.round(Number(value) || 0))).size > 1)
 </script>
 
 <svg viewBox="0 0 100 {height}" preserveAspectRatio="none" style="width: 100%; height: {height}px; display: block" aria-hidden="true">
   <defs>
     <linearGradient id="fill-{id}" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0%" stop-color={color} stop-opacity="0.32" />
+      <stop offset="0%" stop-color={color} stop-opacity="0.14" />
       <stop offset="100%" stop-color={color} stop-opacity="0" />
     </linearGradient>
   </defs>
-  <polygon points={area} fill="url(#fill-{id})" />
+  {#if ispunjen}<polygon points={area} fill="url(#fill-{id})" />{/if}
   <polyline points={line} fill="none" stroke={color} stroke-width="1.4" vector-effect="non-scaling-stroke" stroke-linejoin="round" />
   <circle cx={last.x} cy={last.y} r="2" fill={color} vector-effect="non-scaling-stroke" />
 </svg>

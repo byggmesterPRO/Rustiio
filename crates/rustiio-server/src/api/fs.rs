@@ -162,20 +162,20 @@ fn is_video(name: &str, extensions: &[String]) -> bool {
 fn shortcuts() -> Vec<Shortcut> {
     let mut wanted: Vec<(&str, PathBuf)> = Vec::new();
     if let Some(home) = home() {
-        wanted.push(("Početna", home.clone()));
+        wanted.push(("Home", home.clone()));
         for name in ["Movies", "Videos", "Downloads", "Filmovi", "Serije"] {
             wanted.push((name, home.join(name)));
         }
     }
     if cfg!(target_os = "macos") {
-        wanted.push(("Vanjska jedinica", PathBuf::from("/Volumes")));
+        wanted.push(("External drive", PathBuf::from("/Volumes")));
     }
-    wanted.push(("Mediji", PathBuf::from("/media")));
-    wanted.push(("Montirano", PathBuf::from("/mnt")));
+    wanted.push(("Media", PathBuf::from("/media")));
+    wanted.push(("Mounted", PathBuf::from("/mnt")));
     if cfg!(windows) {
         wanted.push(("C:", PathBuf::from("C:\\")));
     } else {
-        wanted.push(("Korijen", PathBuf::from("/")));
+        wanted.push(("Root", PathBuf::from("/")));
     }
 
     let mut out: Vec<Shortcut> = Vec::new();

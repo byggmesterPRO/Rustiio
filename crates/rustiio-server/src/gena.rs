@@ -18,6 +18,11 @@ use tracing::{debug, warn};
 pub const TIMEOUT_SECS: u64 = 1800;
 /// Gornja granica koju dopustamo klijentu.
 const MAX_TIMEOUT_SECS: u64 = 3600;
+/// Najvise pretplata u isto vreme — bez granice svaki `SUBSCRIBE` drzi zapis
+/// i jedan NOTIFY po reskenu.
+pub const MAX_SUBSCRIPTIONS: usize = 32;
+/// Najvise callback adresa po pretplati.
+pub const MAX_CALLBACKS: usize = 4;
 
 pub const CONTENT_DIRECTORY: &str = "ContentDirectory";
 pub const CONNECTION_MANAGER: &str = "ConnectionManager";
@@ -155,8 +160,15 @@ pub fn parse_callbacks(value: &str) -> Vec<String> {
 }
 
 /// `http://10.0.0.100:55000/upnp/event` -> `("10.0.0.100:55000", "/upnp/event")`.
+///
+/// Odbija lokalne adrese (`127.x`, `localhost`, link-local, `0.0.0.0`) i bilo
+/// kakve kontrolne znakove: callback dolazi iz zaglavlja klijenta, a server na
+/// njega salje HTTP zahtjev (SSRF i header injection).
 pub fn parse_callback_url(url: &str) -> Option<(String, String)> {
     let rest = url.strip_prefix("http://")?;
+    if rest.chars().any(|c| c.is_control() || c.is_whitespace() || c == '<' || c == '>') {
+        return None;
+    }
     let (authority, path) = match rest.split_once('/') {
         Some((authority, tail)) => (authority, format!("/{tail}")),
         None => (rest, "/".to_string()),
@@ -164,6 +176,27 @@ pub fn parse_callback_url(url: &str) -> Option<(String, String)> {
     let authority = authority.trim();
     if authority.is_empty() {
         return None;
+    }
+    let host_only = if let Some(stripped) = authority.strip_prefix('[') {
+        stripped.split(']').next().unwrap_or("")
+    } else {
+        authority.split(':').next().unwrap_or("")
+    };
+    let lower = host_only.to_ascii_lowercase();
+    if lower.is_empty() || lower == "localhost" || lower.ends_with(".localhost") || lower.ends_with(".local")
+    {
+        return None;
+    }
+    if let Ok(ip) = host_only.parse::<std::net::IpAddr>() {
+        let zabranjeno = match ip {
+            // Privatne LAN adrese (TV-i na 192.168.x.x) su dozvoljene; samo loopback,
+            // link-local i 0.0.0.0 ne idu.
+            std::net::IpAddr::V4(v4) => v4.is_loopback() || v4.is_link_local() || v4.is_unspecified(),
+            std::net::IpAddr::V6(v6) => v6.is_loopback() || v6.is_unspecified(),
+        };
+        if zabranjeno {
+            return None;
+        }
     }
     let host_header = if authority.contains(':') { authority.to_string() } else { format!("{authority}:80") };
     Some((host_header, path))
@@ -298,6 +331,16 @@ mod tests {
     }
 
     #[test]
+    fn rejects_loopback_and_injected_callbacks() {
+        // Callback je iz zaglavlja klijenta, a server na njega salje NOTIFY.
+        assert_eq!(parse_callback_url("http://127.0.0.1:9/ev"), None);
+        assert_eq!(parse_callback_url("http://localhost:8200/api/restart"), None);
+        assert_eq!(parse_callback_url("http://169.254.169.254/latest"), None);
+        assert_eq!(parse_callback_url("http://10.0.0.5/ev\r\nX: y"), None);
+        assert!(parse_callback_url("http://192.168.1.100:55000/ev").is_some());
+    }
+
+    #[test]
     fn timeout_is_echoed_but_clamped() {
         assert_eq!(timeout_header(Some("Second-300")), "Second-300");
         assert_eq!(timeout_header(Some("Second-99999")), "Second-3600");
@@ -374,7 +417,9 @@ mod tests {
         });
 
         let body = content_directory_body(42);
-        assert!(send_notify(&subscription, &body, Duration::from_secs(3)).await);
+        // `send_notify` odbija loopback callback (SSRF), pa transport testiramo direktno.
+        let host = address.to_string();
+        notify_once(&host, "/ev", &subscription.sid, 0, &body, Duration::from_secs(3)).await.expect("notify");
 
         let request = server.await.unwrap();
         assert!(request.starts_with("NOTIFY /ev HTTP/1.1"), "{request}");
@@ -390,6 +435,18 @@ mod tests {
         // Port 9 (discard) na localhostu gotovo sigurno ne slusa.
         let registry = Registry::new();
         let subscription = registry.subscribe(CONTENT_DIRECTORY, vec!["http://127.0.0.1:9/ev".into()]);
+        // Loopback callback se odbija vec pri parsiranju (SSRF); mrtav callback van
+        // loopbacka se testira direktno kroz transport.
         assert!(!send_notify(&subscription, &content_directory_body(1), Duration::from_millis(300)).await);
+        let dead = notify_once(
+            "127.0.0.1:9",
+            "/ev",
+            &subscription.sid,
+            0,
+            &content_directory_body(1),
+            Duration::from_millis(300),
+        )
+        .await;
+        assert!(dead.is_err());
     }
 }

@@ -75,7 +75,7 @@ pub async fn serve_file(
                 status: StatusCode::OK,
                 extras: vec![(
                     "TimeSeekRange.dlna.org",
-                    time_seek::response_header(seek.start_ms, end_ms, duration),
+                    time_seek::response_header(seek.start_ms.min(duration), end_ms, duration),
                 )],
             }
         }

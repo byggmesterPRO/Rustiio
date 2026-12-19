@@ -13,5 +13,6 @@ pub use browse::{
 };
 pub use search::{
     Criteria, MAX_SEARCH_RESULTS, SEARCH_CAPABILITIES, SearchRequest, parse_criteria, search_catalog,
+    search_rows,
 };
 pub use views::View;

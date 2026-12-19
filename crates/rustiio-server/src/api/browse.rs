@@ -109,6 +109,10 @@ fn project(node: &Node, art: &dyn ArtLookup, state: &AppState) -> Value {
     let container = node.is_container();
     let path = node.path.display().to_string();
     let stem = node.path.file_stem().map(|ime| ime.to_string_lossy().to_string()).unwrap_or_default();
+    let still =
+        node.id.parse::<i64>().ok().and_then(|item_id| {
+            crate::art::still_url(state.store.as_ref(), state.enricher.art_dir(), item_id)
+        });
     json!({
         "id": node.id,
         "title": node.title,
@@ -137,6 +141,7 @@ fn project(node: &Node, art: &dyn ArtLookup, state: &AppState) -> Value {
             })
             .collect::<Vec<_>>(),
         "poster": art.art_url(&node.id),
+        "still": still,
         "play": (!container).then(|| {
             let name = urlencode(&node.file_name());
             format!("{}/res/{}/{name}", state.base_url, node.id)

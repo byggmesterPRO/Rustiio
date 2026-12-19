@@ -4,38 +4,45 @@
 :root {
   color-scheme: dark;
 
-  /* Neutralna (zinc) paleta i mali radijusi — stil shadcn/ui. Zelena je
-     akcent (identitet), a ne boja svakog elementa. */
-  --bg: #09090b;
-  --surface: #0b0b0e;
-  --surface-2: #101013;
-  --surface-3: #18181b;
-  --line: #232327;
-  --line-2: #303036;
-  --line-strong: #3f3f46;
+  /* Baza je boja ikone (#05070a). Zelena iz ikone je JEDINI akcent; ostale
+     boje nose stanje (ok / warn / err), ne dekoraciju. */
+  --bg: #05070a;
+  --surface: #0a0d10;
+  --surface-2: #10151a;
+  --surface-3: #161c22;
+  --line: #1e252c;
+  --line-2: #2a333b;
+  --line-strong: #3a454f;
 
-  --text: #fafafa;
-  --dim: #a1a1aa;
-  --muted: #a1a1aa;
-  --faint: #71717a;
+  --text: #e9edf1;
+  --dim: #9aa6b2;
+  --muted: #9aa6b2;
+  --faint: #6f7b87;
 
-  /* Monokrom (shadcn dark): sve je crno-bijelo-sivo, bez zelene.
-     `--err` ostaje jedina boja — da se greske vide u sucelju. */
-  --accent: #e5e5e5;
-  --accent-2: #d4d4d8;
-  --violet: #a1a1aa;
-  --teal: #a1a1aa;
-  --ok: #d4d4d8;
-  --warn: #d4d4d8;
-  --err: #fb7185;
+  --accent: #4ade80;
+  --accent-2: #86efac;
+  --accent-ink: #04140a;
+  --violet: #9aa6b2;
+  --teal: #9aa6b2;
+  --ok: #4ade80;
+  --warn: #fbbf24;
+  --err: #f87171;
 
-  --radius: 10px;
-  --radius-sm: 8px;
-  --radius-xs: 6px;
+  /* Aliasi za dijelove koji su bili pisani po imenima okvira (shadcn/shema). */
+  --foreground: var(--text);
+  --border: var(--line);
+  --muted-foreground: var(--dim);
+  --fg: var(--text);
+  --background: var(--bg);
+  --card: var(--surface);
+
+  --radius: 8px;
+  --radius-sm: 6px;
+  --radius-xs: 4px;
   --shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
   --shadow-1: 0 1px 2px rgba(0, 0, 0, 0.35);
   --shadow-2: 0 8px 24px -14px rgba(0, 0, 0, 0.7);
-  --ring: 0 0 0 2px rgba(250, 250, 250, 0.16);
+  --ring: 0 0 0 2px rgba(74, 222, 128, 0.35);
 
   --mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
   --ease: cubic-bezier(0.22, 0.61, 0.36, 1);
@@ -57,10 +64,7 @@
 html, body { margin: 0; padding: 0; }
 
 body {
-  background:
-    radial-gradient(1200px 600px at 8% -10%, rgba(255, 255, 255, 0.055), transparent 62%),
-    radial-gradient(900px 520px at 92% -14%, rgba(255, 255, 255, 0.045), transparent 58%),
-    var(--bg);
+  background: var(--bg);
   color: var(--text);
   font: 14.5px/1.55 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
   -webkit-font-smoothing: antialiased;
@@ -69,7 +73,16 @@ body {
 
 a { color: var(--accent); text-decoration: none; }
 a:hover { text-decoration: underline; }
-:focus-visible { outline: none; box-shadow: var(--ring); border-radius: var(--radius-xs); }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: var(--radius-xs); }
+/* Nema beskonačnog kretanja za one koji su ga isključili. */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
 
 /* ------------------------------------------------------------------ okvir */
 
@@ -80,15 +93,14 @@ a:hover { text-decoration: underline; }
   display: flex; flex-direction: column; gap: 5px;
   padding: 18px 13px;
   border-right: 1px solid var(--line);
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.022), transparent 42%);
+  background: var(--surface);
 }
 
 .brand { display: flex; align-items: center; gap: 10px; padding: 4px 7px 16px; }
 .brand .logo {
-  width: 30px; height: 30px; border-radius: 9px; flex: 0 0 auto;
-  background: linear-gradient(135deg, var(--accent-2), var(--violet));
-  box-shadow: 0 6px 18px -6px rgba(255, 255, 255, 0.85);
-  display: grid; place-items: center; font-weight: 700; color: #06101f; font-size: 15px;
+  width: 30px; height: 30px; border-radius: 8px; flex: 0 0 auto;
+  background: #0d1216;
+  display: grid; place-items: center; font-weight: 700; color: var(--accent-ink); font-size: 15px;
 }
 /* Ista ikona kao na TV-u i u aplikaciji (web/public/icon-*.png). */
 .brand .logo img { width: 100%; height: 100%; border-radius: inherit; display: block; }
@@ -107,7 +119,7 @@ a:hover { text-decoration: underline; }
 .nav-item:hover { background: rgba(255, 255, 255, 0.045); color: var(--text); }
 .nav-item.active {
   color: var(--text);
-  background: linear-gradient(90deg, rgba(255, 255, 255, 0.10), rgba(255, 255, 255, 0.02));
+  background: var(--surface-2);
   box-shadow: inset 2px 0 0 var(--accent);
 }
 .sidebar .foot { margin-top: auto; padding: 12px 8px 0; border-top: 1px solid var(--line); }
@@ -132,8 +144,10 @@ h1, h2, h3 { margin: 0; letter-spacing: -0.02em; font-weight: 620; }
 .page-title { font-size: 20px; }
 .page-sub { color: var(--dim); font-size: 13px; margin-top: 3px; }
 .section-title {
-  font-size: 11.5px; text-transform: uppercase; letter-spacing: 0.07em;
-  color: var(--faint); margin: 22px 0 9px; font-weight: 600;
+  font-size: 12.5px;
+  color: var(--dim);
+  margin: 22px 0 9px;
+  font-weight: 600;
 }
 .mono { font-family: var(--mono); }
 .dim { color: var(--dim); }
@@ -152,14 +166,16 @@ h1, h2, h3 { margin: 0; letter-spacing: -0.02em; font-weight: 620; }
   display: inline-flex; align-items: center; gap: 7px;
   background: var(--surface-2); color: var(--text);
   border: 1px solid var(--line-2); border-radius: var(--radius-sm);
-  padding: 7px 13px; transition: all 0.14s var(--ease); text-decoration: none;
+  padding: 7px 13px;
+  transition: background 0.14s var(--ease), border-color 0.14s var(--ease), color 0.14s var(--ease);
+  text-decoration: none;
 }
 .btn:hover { border-color: var(--accent); color: var(--accent); text-decoration: none; }
 .btn.primary {
   background: var(--accent);
-  border-color: transparent; color: #04140a; font-weight: 600;
+  border-color: transparent; color: var(--accent-ink); font-weight: 600;
 }
-.btn.primary:hover { background: var(--accent-2); color: #04140a; }
+.btn.primary:hover { background: var(--accent-2); color: var(--accent-ink); }
 .btn.ghost { background: transparent; border-color: transparent; color: var(--dim); padding: 5px 9px; }
 .btn.ghost:hover { background: rgba(255, 255, 255, 0.06); color: var(--text); }
 .btn.danger:hover { border-color: var(--err); color: var(--err); }
@@ -175,21 +191,14 @@ h1, h2, h3 { margin: 0; letter-spacing: -0.02em; font-weight: 620; }
   background: var(--surface-3); border: 1px solid var(--line-2); color: var(--dim);
 }
 .badge b, .pill b { color: var(--text); font-weight: 600; }
-.badge.ok, .tag.ok { color: var(--ok); border-color: rgba(34, 197, 94, 0.35); background: rgba(34, 197, 94, 0.1); }
-.badge.warn, .tag.warn { color: var(--warn); border-color: rgba(251, 191, 36, 0.35); background: rgba(251, 191, 36, 0.08); }
-.badge.err, .tag.err { color: var(--err); border-color: rgba(251, 113, 133, 0.35); background: rgba(251, 113, 133, 0.08); }
-.badge.info, .tag.accent, .tag.info { color: var(--accent); border-color: rgba(34, 197, 94, 0.35); background: rgba(34, 197, 94, 0.1); }
-.badge.violet { color: var(--violet); border-color: rgba(255, 255, 255, 0.35); background: rgba(255, 255, 255, 0.09); }
+.badge.ok, .tag.ok { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 35%, transparent); background: color-mix(in srgb, var(--ok) 10%, transparent); }
+.badge.warn, .tag.warn { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 35%, transparent); background: color-mix(in srgb, var(--warn) 10%, transparent); }
+.badge.err, .tag.err { color: var(--err); border-color: color-mix(in srgb, var(--err) 35%, transparent); background: color-mix(in srgb, var(--err) 10%, transparent); }
+.badge.info, .tag.accent, .tag.info { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 35%, transparent); background: color-mix(in srgb, var(--accent) 10%, transparent); }
+.badge.violet { color: var(--dim); border-color: var(--line-2); background: var(--surface-3); }
 .badge .dot, .pill .dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
 .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--ok); flex: 0 0 auto; }
 .dot.off { background: var(--err); }
-.dot.live { animation: pulse 2.4s infinite; }
-
-@keyframes pulse {
-  0% { box-shadow: 0 0 0 0 rgba(255, 255, 255, 0.55); }
-  70% { box-shadow: 0 0 0 7px rgba(255, 255, 255, 0); }
-  100% { box-shadow: 0 0 0 0 rgba(255, 255, 255, 0); }
-}
 
 /* ------------------------------------------------------------------ kartice */
 
@@ -205,8 +214,7 @@ h1, h2, h3 { margin: 0; letter-spacing: -0.02em; font-weight: 620; }
   display: flex; flex-direction: column; height: 100%;
   background: var(--surface);
   border: 1px solid var(--line); border-radius: var(--radius);
-  box-shadow: var(--shadow-1);
-  transition: border-color 0.16s var(--ease), box-shadow 0.16s var(--ease);
+  transition: border-color 0.16s var(--ease);
 }
 .card:hover { border-color: var(--line-2); }
 .card.dragging { opacity: 0.4; }
@@ -214,19 +222,25 @@ h1, h2, h3 { margin: 0; letter-spacing: -0.02em; font-weight: 620; }
 .card.collapsed .card-body { display: none; }
 .card.wide { grid-column: span 12; }
 
-.card-head { display: flex; align-items: center; gap: 10px; padding: 13px 16px 0; cursor: grab; }
+/* Zaglavlje se lomi umjesto da ispadne iz kartice (na telefonu je „8 jezgri"
+   znao nestati iza desnog ruba). */
+.card-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 13px 16px 0; }
 .card-head:active { cursor: grabbing; }
 .card-title {
   font-size: 13px; font-weight: 500; letter-spacing: -0.01em;
   color: var(--text);
 }
-.card-actions { margin-left: auto; display: flex; align-items: center; gap: 4px; }
+.card-actions { margin-left: auto; display: flex; align-items: center; gap: 4px; flex-wrap: wrap; justify-content: flex-end; min-width: 0; }
+.card-actions .badge { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
 .card-body { padding: 12px 16px 16px; flex: 1 1 auto; min-height: 0; }
 
-.grip { color: var(--line-2); font-size: 12px; letter-spacing: -1px; user-select: none; }
+.grip { color: var(--line-strong); display: inline-flex; cursor: grab; padding: 2px; }
+.grip:active { cursor: grabbing; }
 .card:hover .grip { color: var(--dim); }
-.resize { height: 11px; cursor: ns-resize; display: grid; place-items: center; color: var(--line); font-size: 9px; }
-.card:hover .resize { color: var(--faint); }
+.resize { width: 100%; height: 13px; cursor: ns-resize; display: grid; place-items: center; background: none; border: 0; padding: 0; }
+.resize:focus-visible { outline-offset: -2px; }
+.resize i { display: block; width: 34px; height: 2px; border-radius: 2px; background: var(--line-2); }
+.card:hover .resize i { background: var(--line-strong); }
 
 /* ------------------------------------------------------------------ metrike */
 
@@ -250,10 +264,10 @@ h1, h2, h3 { margin: 0; letter-spacing: -0.02em; font-weight: 620; }
 .row.tight { padding: 6px 0; }
 
 .bar { height: 7px; border-radius: 999px; background: rgba(255, 255, 255, 0.055); overflow: hidden; }
-.bar > i { display: block; height: 100%; border-radius: 999px; background: linear-gradient(90deg, var(--accent-2), var(--accent)); transition: width 0.5s var(--ease); }
-.bar > i.warn { background: linear-gradient(90deg, #d97706, var(--warn)); }
-.bar > i.err { background: linear-gradient(90deg, #e11d48, var(--err)); }
-.bar > i.ok { background: linear-gradient(90deg, #059669, var(--ok)); }
+.bar > i { display: block; height: 100%; border-radius: 999px; background: var(--accent); transition: width 0.5s var(--ease); }
+.bar > i.warn { background: var(--warn); }
+.bar > i.err { background: var(--err); }
+.bar > i.ok { background: var(--accent); }
 .bar.thin { height: 5px; }
 .bar.lg { height: 9px; }
 
@@ -308,7 +322,7 @@ h1, h2, h3 { margin: 0; letter-spacing: -0.02em; font-weight: 620; }
   overflow: hidden; background: var(--surface-2); cursor: pointer;
   transition: transform 0.18s var(--ease), border-color 0.18s var(--ease), box-shadow 0.18s var(--ease);
 }
-.poster:hover { transform: translateY(-3px); border-color: var(--accent); box-shadow: var(--shadow-2); }
+.poster:hover { border-color: var(--line-strong); }
 .poster .img { aspect-ratio: 2 / 3; width: 100%; display: block; background: #0a0d12 center/cover no-repeat; }
 .poster .img.none { display: grid; place-items: center; color: #2f3746; font-size: 30px; }
 .poster { display: flex; flex-direction: column; }
@@ -330,25 +344,25 @@ h1, h2, h3 { margin: 0; letter-spacing: -0.02em; font-weight: 620; }
 .poster .cap .s, .poster .cap .sub { color: var(--faint); font-size: 11.5px; margin-top: 3px; }
 .poster .over {
   position: absolute; inset: auto 0 0 0; padding: 10px;
-  background: linear-gradient(transparent, rgba(4, 6, 10, 0.92));
+  background: rgba(5, 7, 10, 0.9);
   display: flex; gap: 6px; opacity: 0; transition: opacity 0.16s var(--ease);
 }
-.poster:hover .over { opacity: 1; }
+.poster:hover .over, .poster:focus-within .over { opacity: 1; }
 .poster .tag, .poster .badge { position: absolute; top: 8px; left: 8px; backdrop-filter: blur(6px); }
 
 .folder {
   display: flex; align-items: center; gap: 11px; text-align: left;
   padding: 12px; border: 1px solid var(--line); border-radius: var(--radius);
-  background: linear-gradient(180deg, var(--surface-2), var(--surface)); cursor: pointer;
-  font: inherit; color: inherit; transition: border-color 0.16s var(--ease), transform 0.16s var(--ease);
+  background: var(--surface-2); cursor: pointer;
+  font: inherit; color: inherit; transition: border-color 0.16s var(--ease), background 0.16s var(--ease);
 }
-.folder:hover { border-color: var(--accent); transform: translateY(-2px); }
+.folder:hover { border-color: var(--line-strong); background: var(--surface-3); }
 .folder .ico { font-size: 19px; opacity: 0.8; }
 
 .detail {
   position: fixed; right: 18px; bottom: 18px; z-index: 50;
   width: min(430px, 93vw); max-height: 78vh; overflow: auto;
-  background: linear-gradient(180deg, var(--surface-3), var(--surface));
+  background: var(--surface-2);
   border: 1px solid var(--line-2); border-radius: var(--radius); box-shadow: var(--shadow-2);
 }
 
@@ -356,7 +370,7 @@ h1, h2, h3 { margin: 0; letter-spacing: -0.02em; font-weight: 620; }
 
 table.tbl, table.grid { width: 100%; border-collapse: collapse; font-size: 13.5px; }
 table.tbl th, table.grid th {
-  text-align: left; font-size: 11px; letter-spacing: 0.06em; text-transform: uppercase;
+  text-align: left; font-size: 11.5px;
   color: var(--faint); font-weight: 600; padding: 8px 10px;
   border-bottom: 1px solid var(--line-2); background: var(--surface);
 }
@@ -394,8 +408,12 @@ table.tbl td.n, table.tbl th.n { text-align: right; font-variant-numeric: tabula
 
 .logbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 14px; }
 .logs { font-family: var(--mono); font-size: 12.5px; max-height: 66vh; overflow: auto; padding: 4px 0; }
-.log { display: flex; gap: 11px; padding: 3px 9px; border-radius: 7px; cursor: pointer; line-height: 1.5; }
+.log {
+  display: flex; gap: 11px; padding: 3px 9px; border-radius: 6px; cursor: pointer; line-height: 1.5;
+  width: 100%; text-align: left; background: none; border: 0; font: inherit; color: inherit;
+}
 .log:hover { background: rgba(255, 255, 255, 0.05); }
+.log:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .log .t { color: var(--faint); flex: 0 0 auto; }
 .log .lvl { flex: 0 0 48px; font-weight: 650; font-size: 11.5px; }
 .log .msg { white-space: pre-wrap; word-break: break-word; color: #c9d2e0; }
@@ -422,7 +440,7 @@ table.tbl td.n, table.tbl th.n { text-align: right; font-variant-numeric: tabula
 .settings-nav a .n { color: var(--faint); font-size: 11.5px; }
 
 .panel {
-  background: linear-gradient(180deg, var(--surface-2), var(--surface));
+  background: var(--surface);
   border: 1px solid var(--line); border-radius: var(--radius); margin-bottom: 18px;
   scroll-margin-top: 84px;
 }
@@ -479,18 +497,27 @@ table.tbl td.n, table.tbl th.n { text-align: right; font-variant-numeric: tabula
 
 .toasts { position: fixed; right: 18px; bottom: 18px; display: flex; flex-direction: column; gap: 9px; z-index: 80; max-width: min(440px, 93vw); }
 .toast {
-  padding: 11px 14px; border-radius: var(--radius-sm); font-size: 13.5px; cursor: pointer;
-  border: 1px solid var(--line-2); background: var(--surface-3); box-shadow: var(--shadow-2);
+  display: flex; align-items: flex-start; gap: 10px;
+  padding: 10px 10px 10px 14px; border-radius: var(--radius-sm); font-size: 13.5px;
+  border: 1px solid var(--line-2); background: var(--surface-3);
   animation: slide-in 0.22s var(--ease);
 }
-.toast.ok { border-color: rgba(255, 255, 255, 0.55); }
-.toast.err { border-color: rgba(251, 113, 133, 0.55); }
-.toast.warn { border-color: rgba(251, 191, 36, 0.55); }
+.toast > span { flex: 1; }
+.toast .x {
+  flex: 0 0 auto; display: grid; place-items: center;
+  width: 24px; height: 24px; padding: 0; cursor: pointer;
+  border: 0; border-radius: var(--radius-xs); background: none; color: var(--dim);
+}
+.toast .x:hover { background: rgba(255, 255, 255, 0.08); color: var(--text); }
+.toast.ok { border-color: color-mix(in srgb, var(--ok) 45%, transparent); }
+.toast.err { border-color: color-mix(in srgb, var(--err) 55%, transparent); }
+.toast.warn { border-color: color-mix(in srgb, var(--warn) 55%, transparent); }
 @keyframes slide-in { from { transform: translateY(8px); opacity: 0; } to { transform: none; opacity: 1; } }
 
 /* ------------------------------------------------------------------ responzivno */
 
 .mobile-tabs { display: none; }
+.mobile-actions { display: none; }
 
 @media (max-width: 1000px) {
   .shell { grid-template-columns: 1fr; }
@@ -502,6 +529,7 @@ table.tbl td.n, table.tbl th.n { text-align: right; font-variant-numeric: tabula
   }
   .mobile-tabs .nav-item .ico { display: grid; place-items: center; }
   .mobile-tabs .nav-item.active { background: var(--surface-3); box-shadow: none; border-color: var(--line-2); }
+  .mobile-actions { display: flex; gap: 6px; flex-wrap: wrap; width: 100%; padding-top: 2px; }
   .settings { grid-template-columns: 1fr; }
   .settings-nav { display: none; }
   .grid, .bento { grid-template-columns: repeat(6, minmax(0, 1fr)); }
@@ -589,11 +617,11 @@ table.tbl td.n, table.tbl th.n { text-align: right; font-variant-numeric: tabula
   margin: 0 auto 12px;
   display: grid;
   place-items: center;
-  border-radius: 15px;
-  background: linear-gradient(160deg, #3f3f46, #18181b);
-  color: #fff;
+  border-radius: 14px;
+  background: var(--surface-2);
+  color: var(--accent);
   font: 700 26px/1 var(--font, system-ui);
-  box-shadow: 0 12px 30px rgba(124, 92, 255, 0.28);
+  border: 1px solid var(--line);
 }
 
 .boot-name { font: 600 17px/1.2 var(--font, system-ui); letter-spacing: 0.2px; }
@@ -771,23 +799,23 @@ table.tbl td.n, table.tbl th.n { text-align: right; font-variant-numeric: tabula
 /* ── Stroj na kojem Rustiio radi (izbor grafička/procesor) ────────────────── */
 .hw {
   border: 1px solid var(--line);
-  border-radius: var(--radius, 12px);
+  border-radius: var(--radius, 8px);
   padding: 14px 16px;
   margin-bottom: 16px;
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.035), rgba(255, 255, 255, 0.006));
+  background: var(--surface-2);
 }
 .hw-glava { display: flex; align-items: baseline; gap: 10px; margin-bottom: 11px; }
-.hw-os { margin-left: auto; font-size: 11px; color: var(--faint); letter-spacing: 0.06em; text-transform: uppercase; }
+.hw-os { margin-left: auto; font-size: 11.5px; color: var(--faint); }
 .hw-redci { display: grid; gap: 8px; }
 .hw-redak { display: grid; grid-template-columns: 92px minmax(0, 1fr) auto; gap: 10px; align-items: baseline; }
-.hw-kljuc { color: var(--faint); font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em; }
+.hw-kljuc { color: var(--faint); font-size: 11.5px; }
 .hw-vrijednost { font-weight: 500; font-size: 13.5px; overflow-wrap: anywhere; }
 .hw-znak {
   font-size: 11.5px; color: var(--dim); border: 1px solid var(--line);
   border-radius: 999px; padding: 2px 9px; white-space: nowrap;
 }
-.hw-znak.ok { color: #d4d4d8; border-color: rgba(255, 255, 255, 0.4); }
-.hw-znak.ne { color: #f87171; border-color: rgba(248, 113, 113, 0.4); }
+.hw-znak.ok { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 40%, transparent); }
+.hw-znak.ne { color: var(--err); border-color: color-mix(in srgb, var(--err) 40%, transparent); }
 .hw-znakovi { display: flex; gap: 6px; flex-wrap: wrap; }
 .hw-dno {
   display: flex; gap: 8px; flex-wrap: wrap; align-items: center;
@@ -806,7 +834,7 @@ table.tbl td.n, table.tbl th.n { text-align: right; font-variant-numeric: tabula
   background: transparent; color: var(--fg); font: inherit;
   transition: border-color 0.15s var(--ease, ease), background 0.15s var(--ease, ease), transform 0.15s var(--ease, ease);
 }
-.izbor-kartica:hover:not(:disabled) { border-color: var(--line-2); transform: translateY(-1px); }
+.izbor-kartica:hover:not(:disabled) { border-color: var(--line-strong); }
 .izbor-kartica.aktivno {
   border-color: var(--accent);
   background: color-mix(in srgb, var(--accent) 12%, transparent);
@@ -823,8 +851,7 @@ table.tbl td.n, table.tbl th.n { text-align: right; font-variant-numeric: tabula
 .jezgre-broj {
   font-size: 28px; font-weight: 700; line-height: 1;
   font-variant-numeric: tabular-nums;
-  background: linear-gradient(180deg, var(--fg), var(--dim));
-  -webkit-background-clip: text; background-clip: text; color: transparent;
+  color: var(--text);
 }
 .jezgre-traka { display: flex; gap: 3px; flex-wrap: wrap; max-width: 560px; }
 .jezgra {
@@ -832,29 +859,25 @@ table.tbl td.n, table.tbl th.n { text-align: right; font-variant-numeric: tabula
   border: 1px solid var(--line); border-radius: 4px; background: transparent;
   transition: background 0.12s var(--ease, ease), border-color 0.12s var(--ease, ease), transform 0.12s var(--ease, ease);
 }
-.jezgra:hover { transform: translateY(-2px); border-color: var(--line-2); }
+.jezgra:hover { border-color: var(--line-strong); }
 .jezgra.upaljena {
   border-color: var(--accent);
   background: linear-gradient(180deg, var(--accent), color-mix(in srgb, var(--accent) 35%, transparent));
 }
 .jezgre-brzi { display: flex; gap: 6px; flex-wrap: wrap; }
 
-/* Sken knjiznice je glavna funkcija — gumb mora biti vidljiv, ne sitna ikonica. */
+/* Sken knjiznice je glavna funkcija — gumb mora biti vidljiv, ne sitna ikonica,
+   ali nije primarna radnja ekrana: ostaje u redu s ostalim servisnim gumbima. */
 .btn.scan {
   width: 100%;
   margin-top: 8px;
   justify-content: center;
   gap: 6px;
   font-weight: 600;
-  border-color: var(--accent);
 }
 
-/* ── Sidebar u shadcn stilu: SVA dugmad bez izuzetka ─────────────────────
-   Selektori namjerno hvataju svaki oblik sidebara (aside, .side*, *foot*),
-   da pravilo ne ovisi o jednom imenu klase koje se moze promijeniti. */
-aside .btn, aside button, aside select,
-[class*="side"] .btn, [class*="side"] button, [class*="side"] select,
-[class*="foot"] .btn, [class*="foot"] button, [class*="foot"] select {
+/* ── Sidebar: svi gumbi istog oblika, bez izuzetaka ─────────────────────── */
+.sidebar .btn, .sidebar button, .sidebar select {
   display: inline-flex;
   align-items: center;
   justify-content: flex-start;
@@ -872,25 +895,26 @@ aside .btn, aside button, aside select,
   line-height: 1;
   transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
 }
-aside .btn:hover, aside button:hover, aside select:hover,
-[class*="side"] .btn:hover, [class*="side"] button:hover,
-[class*="foot"] .btn:hover, [class*="foot"] button:hover {
+.sidebar .btn:hover, .sidebar button:hover, .sidebar select:hover {
   background: rgba(255, 255, 255, 0.06);
   border-color: var(--line-strong);
   color: var(--text);
 }
-aside .btn:active, aside button:active,
-[class*="side"] button:active, [class*="foot"] button:active {
+.sidebar .btn:active, .sidebar button:active {
   background: rgba(255, 255, 255, 0.09);
 }
 /* Bez "ghost" izuzetaka u sidebaru — svi imaju isti rub i podlogu. */
-aside .btn.ghost, [class*="side"] .btn.ghost, [class*="foot"] .btn.ghost,
-aside button.ghost, [class*="side"] button.ghost, [class*="foot"] button.ghost {
+.sidebar .btn.ghost, .sidebar button.ghost {
   border-color: var(--line);
   background: rgba(255, 255, 255, 0.02);
   color: var(--text);
 }
-aside .btn svg, [class*="side"] .btn svg, [class*="foot"] .btn svg {
-  flex: 0 0 auto;
-  opacity: 0.85;
+.sidebar .btn svg { flex: 0 0 auto; opacity: 0.85; }
+/* Nav stavke nisu gumbi s rubom — samo redak koji se označi. */
+.sidebar .nav-item {
+  display: flex; width: 100%; min-height: 36px;
+  border: 0; background: transparent; justify-content: flex-start;
+  padding: 9px 11px;
 }
+.sidebar .nav-item:hover { background: rgba(255, 255, 255, 0.045); border: 0; }
+.sidebar .nav-item.active { background: var(--surface-2); border: 0; }

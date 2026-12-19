@@ -291,19 +291,10 @@ fn start_probe(state: &AppState, enabled: bool) {
 /// Posteri: jedan prolaz u pozadini, bez blokiranja servera. Bez mreze se
 /// nista ne oznacava kao "nema ga" — sljedeće pokretanje pokusa ponovno.
 fn start_posters(state: &AppState, enabled: bool) {
-    if !enabled || !state.config.library.posters {
+    if !enabled {
         return;
     }
-    let worker = state.clone();
-    tokio::spawn(async move {
-        let processed =
-            tokio::task::spawn_blocking(move || crate::state::enrich_posters(&worker, 25, false, 200))
-                .await
-                .unwrap_or(0);
-        if processed == 0 {
-            info!("nema videa bez postera");
-        }
-    });
+    state.spawn_missing_posters();
 }
 
 /// Praćenje mapa: novo/obrisano pokreće resken bez periodičnog prelaženja diska.

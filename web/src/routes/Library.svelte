@@ -2,9 +2,40 @@
   // Knjižnica: mape, posteri, pretraga i "pusti". Isti sadržaj koji TV vidi
   // (`/api/browse`), pa nema razlike između onoga što TV pokaže i ovoga.
   import { t } from '../lib/i18n.svelte.js'
+  import { onMount } from 'svelte'
   import { get, post } from '../lib/api.js'
-  import { toast } from '../lib/store.svelte.js'
+  import { toast, saveSettings } from '../lib/store.svelte.js'
   import { bytes, dateTime } from '../lib/format.js'
+  import FolderPicker from '../components/FolderPicker.svelte'
+  import Icon from '../components/Icon.svelte'
+
+  let picking = $state(false)
+  let saving = $state(false)
+
+  /// Dodaj mapu s videom izravno s ove stranice: spremi config i reci što dalje.
+  async function addFolder(path) {
+    picking = false
+    saving = true
+    try {
+      const { config } = await get('/api/settings')
+      const roots = Array.isArray(config?.library?.roots) ? config.library.roots : []
+      if (roots.some((root) => root.path === path)) {
+        toast('warn', t('library.folder_already_there'))
+        return
+      }
+      const name = String(path).split(/[/\\]/).filter(Boolean).pop() ?? path
+      config.library.roots = [...roots, { label: name, path, kind: 'video' }]
+      const result = await saveSettings(config)
+      if (result?.restart_potreban) {
+        toast('warn', t('dash.folders_saved_a_restart_is_needed_reopen_t'), 12000)
+      }
+      await load('0')
+    } catch (error) {
+      toast('err', String(error?.message ?? error))
+    } finally {
+      saving = false
+    }
+  }
 
   let cwd = $state('0')
   let trail = $state([{ id: '0', title: t('nav.library') }])
@@ -13,10 +44,12 @@
   let query = $state('')
   let kind = $state('')
   let loading = $state(false)
+  let error = $state('')
   let selected = $state(null)
 
   async function load(id = cwd) {
     loading = true
+    error = ''
     try {
       const params = new URLSearchParams({ id, limit: '500' })
       if (query.trim()) params.set('q', query.trim())
@@ -25,9 +58,11 @@
       items = data.items ?? []
       total = data.total ?? 0
       cwd = data.id
-    } catch (error) {
-      toast('err', `${t('common.error')}: ${error.message}`)
+    } catch (greska) {
+      // Greška nije prazna mapa: poruka ostaje na ekranu, s gumbom za ponovni pokušaj.
+      error = greska?.message || String(greska)
       items = []
+      total = 0
     } finally {
       loading = false
     }
@@ -66,6 +101,7 @@
 
   /* Otvori birac datoteka iz skrivenog inputa pokraj gumba. */
   function odaberiSliku(dogadjaj) {
+    dogadjaj.stopPropagation?.()
     const ulaz = dogadjaj.currentTarget.parentElement?.querySelector('input[type=file]')
     ulaz?.click()
   }
@@ -73,7 +109,10 @@
   /* Slika mape: korisnik odabere slici i ona se sprema kao `folder.jpg` u mapu.
      Vraca se kroz /folderart/{id} i odmah se vidi i u DLNA-u (TV/VLC). */
   async function postaviSlikuMape(item, dogadjaj) {
-    const datoteka = dogadjaj.currentTarget.files?.[0]
+    dogadjaj.stopPropagation?.()
+    // `currentTarget` je null posle `await`-a, pa ulaz pamtimo odmah.
+    const ulaz = dogadjaj.currentTarget
+    const datoteka = ulaz.files?.[0]
     if (!datoteka) return
     try {
       const odgovor = await fetch(`/api/folderart/${encodeURIComponent(item.id)}`, {
@@ -85,9 +124,9 @@
       toast('ok', `${t('common.set_image_done')}: ${item.title}`)
       await load()
     } catch (greska) {
-      toast('greska', `${t('common.set_image')}: ${greska.message}`)
+      toast('err', `${t('common.set_image')}: ${greska.message}`)
     } finally {
-      dogadjaj.currentTarget.value = ''
+      if (ulaz) ulaz.value = ''
     }
   }
 
@@ -115,11 +154,11 @@
       const greska = `${odgovor?.greska ?? ''}`
       if (odgovor?.ok === false && /postoji/i.test(greska)) {
         gotovi = new Set(gotovi).add(item.id) // kopija je vec tu — nije greska
-        toast('ok', 'AC-3 kopija već postoji — ništa ne treba raditi.')
+        toast('ok', t('library.ac3_exists'))
       } else if (odgovor?.ok === false) {
-        toast('err', greska || 'greška')
+        toast('err', greska || t('common.error'))
       } else {
-        toast('ok', odgovor.poruka ?? `U redu: ${odgovor.out ?? ''}`)
+        toast('ok', odgovor.poruka ?? `${t('common.saved')}${odgovor.out ? `: ${odgovor.out}` : ''}`)
       }
       await osvjeziPoslove()
     } catch (error) {
@@ -134,6 +173,26 @@
       /* server jos nema tu rutu - ne smeta */
     }
   }
+
+  // Vanjski titlovi (`.hr.srt`, `.en.srt`) na Samsungu preko DLNA-a budu **jedna**
+  // staza — DLNA ne zna birati jezik vanjskog titla. Kad se ugrade u MKV kao staze,
+  // televizor u izborniku titlova nudi oba jezika i moze se mijenjati u toku.
+  function trebaTitlove(item) {
+    if (item.container || item.kind !== 'video') return false
+    return (item.subtitles ?? []).some((titl) => !titl.embedded)
+  }
+  async function ugradiTitlove(item, dogadjaj) {
+    dogadjaj?.stopPropagation?.()
+    try {
+      const odgovor = await post('/api/prepare/titles', { id: item.id })
+      if (odgovor?.ok === false) toast('err', odgovor.greska || t('common.error'))
+      else toast('ok', odgovor.poruka ?? t('common.started'))
+      await osvjeziPoslove()
+    } catch (error) {
+      toast('err', `${t('common.error')}: ${error.message}`)
+    }
+  }
+
   $effect(() => {
     osvjeziPoslove()
     const sat = setInterval(osvjeziPoslove, 5000)
@@ -173,7 +232,10 @@
     searchTimer = setTimeout(() => load(), 250)
   }
 
-  $effect(() => {
+  // Prvo ucitavanje ide iz `onMount`, ne iz `$effect`-a: `load()` cita `query` i
+  // `kind` prije prvog `await`-a, pa bi ga `$effect` pratio i na svako kucanje
+  // vracao na korijen (`cwd = '0'`).
+  onMount(() => {
     load('0')
   })
 </script>
@@ -200,29 +262,46 @@
 
 
 <div class="lib-bar">
-  <input class="field" style="flex: 1 1 220px" placeholder={t('library.search_placeholder')} bind:value={query} oninput={onSearch} />
-  <select class="field" bind:value={kind} onchange={() => load()}>
+  <input
+    class="field"
+    style="flex: 1 1 220px"
+    aria-label={t('library.search_placeholder')}
+    placeholder={t('library.search_placeholder')}
+    bind:value={query}
+    oninput={onSearch}
+  />
+  <select class="field" aria-label={t('library.filter_kind')} title={t('library.filter_kind')} bind:value={kind} onchange={() => load()}>
     <option value="">{t('common.all')}</option>
     <option value="video">{t('common.video')}</option>
-    <option value="audio">{t('common.audio')}</option>
-    <option value="image">{t('common.image')}</option>
     <option value="folder">{t('common.folder')}</option>
   </select>
   <span class="pill">{total} {t('library.items_count')}</span>
+  <span class="spacer"></span>
+  <button class="btn primary" type="button" disabled={saving} onclick={() => (picking = true)}>
+    <Icon name="plus" size={14} /> {t('dash.add_video_folder')}
+  </button>
+  <FolderPicker open={picking} onpick={addFolder} onclose={() => (picking = false)} />
 </div>
 
-<div class="crumbs" style="margin-bottom: 12px">
-  {#each trail as step, index}
-    {#if index > 0}<span>›</span>{/if}
-    <button onclick={() => jumpTo(index)}>{step.title}</button>
-  {/each}
-  {#if query}<span class="tag accent">{t('common.search')}: {query}</span>{/if}
-</div>
+{#if trail.length > 1}
+  <div class="crumbs" style="margin-bottom: 12px">
+    {#each trail as step, index}
+      {#if index > 0}<span class="sep" aria-hidden="true">/</span>{/if}
+      <button onclick={() => jumpTo(index)}>{step.title}</button>
+    {/each}
+    {#if query}<span class="tag accent">{t('common.search')}: {query}</span>{/if}
+  </div>
+{/if}
 
 {#if loading}
   <div class="empty">{t('common.loading')}</div>
+{:else if error}
+  <div class="empty err">
+    <span class="grow">{t('err.library')}: <span class="mono">{error}</span></span>
+    <button class="btn sm" onclick={() => load()}>{t('common.retry')}</button>
+  </div>
 {:else if items.length === 0}
-  <div class="empty">{t('library.empty')}</div>
+  <div class="empty">{query ? `${t('common.none')}: ${query}` : t('library.empty')}</div>
 {:else}
   <div class="posters">
     {#each items as item (item.id)}
@@ -279,28 +358,28 @@
         <!-- Titlovi po jeziku: `English`, `Croatian (forced)` — nikad "Language 1".
              U vlastitom kontejneru da se ne nabijaju jedan na drugi kad ih je vise. -->
         {#if gotovi.has(item.id)}
-          <div class="subs"><span class="dd-stanje">AC-3 ✓ (kopija postoji)</span></div>
+          <div class="subs"><span class="dd-stanje">{t('library.ac3_done')}</span></div>
         {:else if ddplus.has(item.id)}
           <div class="subs">
             {#each poslovi.filter((posao) => posao.id === item.id).slice(0, 1) as posao (posao.redni)}
               <span class="dd-stanje" class:greska={posao.state === 'greska'} title={posao.message}>
                 {#if posao.state === 'radi'}
-                  DD+ → AC-3 · radi…
+                  {t('library.ac3_working')}
                 {:else if posao.state === 'ceka'}
-                  U redu — {mjestoURedu(posao)}. na redu
+                  {t('library.ac3_queued')} {mjestoURedu(posao)}
                 {:else if posao.state === 'gotovo'}
-                  AC-3 ✓
+                  {t('library.ac3_done')}
                 {:else}
-                  greska: {posao.message}
+                  {t('common.error')}: {posao.message}
                 {/if}
               </span>
             {:else}
               <button
                 class="dd-btn"
-                title="DD+ zvuk: napravi kopiju s AC-3 (slika se kopira 1:1) i pusti je direktno"
+                title={t('library.ac3_hint')}
                 onclick={(dogadjaj) => pripremiAc3(item, dogadjaj)}
               >
-                DD+ → AC-3
+                {t('library.ac3_btn')}
               </button>
             {/each}
           </div>
@@ -309,6 +388,31 @@
           <div class="subs">
             {#each item.subtitles ?? [] as titl (titl.file)}
               <span class="sub-tag" title={titl.file}>{titl.name}</span>
+            {/each}
+          </div>
+        {/if}
+        {#if trebaTitlove(item)}
+          <div class="subs">
+            {#each poslovi.filter((posao) => posao.id === item.id && posao.vrsta === 'titlovi').slice(0, 1) as posao (posao.redni)}
+              <span class="dd-stanje" class:greska={posao.state === 'greska'} title={posao.message}>
+                {#if posao.state === 'radi'}
+                  {t('library.subs_working')}
+                {:else if posao.state === 'ceka'}
+                  {t('library.subs_queued')} {mjestoURedu(posao)}
+                {:else if posao.state === 'gotovo'}
+                  {t('library.subs_done')}
+                {:else}
+                  {t('common.error')}: {posao.message}
+                {/if}
+              </span>
+            {:else}
+              <button
+                class="dd-btn"
+                title={t('library.subs_hint')}
+                onclick={(dogadjaj) => ugradiTitlove(item, dogadjaj)}
+              >
+                {t('library.subs_btn')}
+              </button>
             {/each}
           </div>
         {/if}
@@ -326,6 +430,9 @@
       </span>
     </div>
     <div class="card-body">
+      {#if selected.still}
+        <img src={selected.still} alt={selected.title} style="width: 100%; border-radius: 10px; margin-bottom: 8px;" />
+      {/if}
       <div class="row"><span class="grow sub">{selected.putanja}</span></div>
       <div class="row"><span class="grow sub">{t('library.filter_kind')}</span><span class="tag">{selected.kind}</span></div>
       <div class="row"><span class="grow sub">{t('library.size')}</span><span class="tag">{bytes(selected.size)}</span></div>
@@ -344,9 +451,6 @@
         {/if}
         <button class="btn" onclick={() => copyLink(selected)}>{t('library.copy_link')}</button>
         <button class="btn" onclick={() => osvjeziMetapodatke(selected)}>{t('library.refresh_meta')}</button>
-        <button class="btn" disabled title={t('library.on_tv_later')} style="opacity: 0.5">
-          {t('library.on_tv')}
-        </button>
       </div>
       {#if poslovi.length}
         <div class="poslovi">
@@ -354,7 +458,7 @@
             <div class="row">
               <span class="grow sub" title={posao.out}>{posao.title}</span>
               <span class="tag" style={posao.state === 'greska' ? 'color: var(--err)' : ''}>
-                {posao.state === 'radi' ? 'radi…' : posao.state}{posao.message ? `: ${posao.message}` : ''}
+                {posao.state === 'radi' ? 'working…' : posao.state}{posao.message ? `: ${posao.message}` : ''}
               </span>
             </div>
           {/each}
@@ -446,30 +550,23 @@
     gap: 6px;
     width: 100%;
     padding: 9px 14px;
-    border-radius: 10px;
-    border: 1px solid color-mix(in srgb, var(--accent) 55%, transparent);
-    background: linear-gradient(
-      180deg,
-      color-mix(in srgb, var(--accent) 30%, transparent),
-      color-mix(in srgb, var(--accent) 14%, transparent)
-    );
-    color: var(--foreground);
-    font-size: 13.5px;
-    font-weight: 700;
-    letter-spacing: 0.2px;
+    border-radius: var(--radius-sm);
+    border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent);
+    background: color-mix(in srgb, var(--accent) 12%, transparent);
+    color: var(--text);
+    font-size: 12.5px;
+    font-weight: 600;
     line-height: 1.35;
     cursor: pointer;
     white-space: normal;
     text-align: center;
-    box-shadow: 0 3px 12px rgba(0, 0, 0, 0.35);
-    transition: background 0.15s, transform 0.15s, box-shadow 0.15s;
+    transition: background 0.15s, border-color 0.15s, color 0.15s;
   }
-  :global(.poster) .dd-btn:hover {
+  :global(.poster) .dd-btn:hover,
+  :global(.poster) .dd-btn:focus-visible {
     background: var(--accent);
     border-color: var(--accent);
-    color: #fff;
-    transform: translateY(-1px);
-    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
+    color: var(--accent-ink);
   }
   :global(.poster) .dd-stanje {
     cursor: default;

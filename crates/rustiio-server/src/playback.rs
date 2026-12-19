@@ -154,6 +154,11 @@ impl PlaybackResolver for PlaybackEngine<'_> {
             }),
         }
     }
+
+    /// Trajanje iz ffprobe cachea — ide u DIDL `res@duration` (seek traka).
+    fn duration_ms(&self, node: &Node) -> Option<u64> {
+        self.media.get(&node.path).and_then(|info| info.duration_ms)
+    }
 }
 
 #[cfg(test)]
@@ -235,6 +240,22 @@ mod tests {
         let engine = PlaybackEngine::new(&profile, &hw, &media, false, "av".to_string());
         assert!(engine.resolve(&node("/media/film.mp4")).is_none());
     }
+    #[test]
+    fn duration_comes_from_probe_for_the_didl() {
+        // Trajanje ide u `res@duration`; bez njega TV ne pokaze traku za premotavanje.
+        let media = MediaProbe::new("ffprobe", false);
+        let mut info = hevc_mp4();
+        info.duration_ms = Some(3_601_898);
+        media.remember(Path::new("/media/film.mp4"), Some(info));
+        let profile = limited_profile();
+        let hw = hw();
+        let engine = PlaybackEngine::new(&profile, &hw, &media, true, "av".to_string());
+
+        assert_eq!(engine.duration_ms(&node("/media/film.mp4")), Some(3_601_898));
+        // Nepoznat fajl — bez izmisljanja.
+        assert_eq!(engine.duration_ms(&node("/media/drugi.mp4")), None);
+    }
+
     #[test]
     fn transcode_url_nosi_ekstenziju_izlaznog_kontejnera() {
         // Samsung gleda ekstenziju: `.mkv` uz MPEG-TS stream = „format nije podrzan".

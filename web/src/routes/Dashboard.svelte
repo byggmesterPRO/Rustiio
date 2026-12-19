@@ -8,6 +8,7 @@
   import { bytes, percent, uptime, bitrate, barClass, ago, duration } from '../lib/format.js'
   import Card from '../components/Card.svelte'
   import Spark from '../components/Spark.svelte'
+  import Icon from '../components/Icon.svelte'
   import FolderPicker from '../components/FolderPicker.svelte'
 
   let { onopen } = $props()
@@ -65,8 +66,9 @@
   async function loadPosters() {
     try {
       posters = await get('/api/posters')
-    } catch {
-      /* kartica ostaje prazna; grešku prikazuje store */
+    } catch (problem) {
+      // Kartica ne sme ostati tiho prazna.
+      toast('err', `${t('err.posters')}: ${problem?.message ?? problem}`)
     }
   }
 
@@ -85,6 +87,24 @@
   const posterTotal = $derived((posters?.have ?? 0) + (posters?.pending ?? 0) + (posters?.none ?? 0))
   const posterPercent = $derived(posterTotal ? ((posters?.have ?? 0) / posterTotal) * 100 : 0)
   const logs = $derived(store.logs.slice(-14).reverse())
+
+  /// Diskovi koji stvarno drže knjižnicu (+ korijen sustava). Popis svih mountova
+  /// (/boot/efi, /tmp, duplikati /home) je šum, ne podatak.
+  const diskovi = $derived.by(() => {
+    const svi = stats?.disks ?? []
+    const izabrani = new Set()
+    for (const root of status?.roots ?? []) {
+      const pogodak = svi
+        .filter((disk) => root.path === disk.montirano || root.path.startsWith(`${disk.montirano.replace(/\/$/, '')}/`))
+        .sort((a, b) => b.montirano.length - a.montirano.length)[0]
+      if (pogodak) izabrani.add(pogodak.montirano)
+    }
+    const koren = svi.find((disk) => disk.montirano === '/')
+    if (koren) izabrani.add('/')
+    return svi.filter((disk) => izabrani.has(disk.montirano))
+  })
+
+  const imaPovijest = $derived(store.history.cpu.length > 1)
 
   /// Koliko traje stream (`started_at` je u sekundama ili milisekundama).
   function streamDuration(stream) {
@@ -116,24 +136,32 @@
       </div>
       <div class="metric">
         <b>{uptime(stats?.uptime_s ?? 0)}</b>
-        <span>{t('dash.uptime')}</span>
+        <span>{t('dash.machine_uptime')}</span>
       </div>
       {#if stats?.gpu}
-        <div class="metric violet">
+        <div class="metric">
           <b>{stats.gpu.temp ?? '—'}<span class="unit">°C</span></b>
           <span>{stats.gpu.ime}</span>
         </div>
       {/if}
     </div>
 
-    <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-top: 16px">
+    <div class="sparks">
       <div>
-        <div class="tiny faint" style="margin-bottom: 4px">{t('dash.cpu_last_minutes')}</div>
-        <Spark values={store.history.cpu} max={100} height={44} id="cpu" color="var(--accent)" />
+        <div class="tiny faint">{t('dash.cpu_last_minutes')}</div>
+        {#if imaPovijest}
+          <Spark values={store.history.cpu} max={100} height={44} id="cpu" color="var(--accent)" />
+        {:else}
+          <div class="tiny faint spark-empty">—</div>
+        {/if}
       </div>
       <div>
-        <div class="tiny faint" style="margin-bottom: 4px">{t('dash.memory_last_minutes')}</div>
-        <Spark values={store.history.memory} max={100} height={44} id="ram" color="var(--ok)" />
+        <div class="tiny faint">{t('dash.memory_last_minutes')}</div>
+        {#if imaPovijest}
+          <Spark values={store.history.memory} max={100} height={44} id="ram" color="var(--dim)" />
+        {:else}
+          <div class="tiny faint spark-empty">—</div>
+        {/if}
       </div>
     </div>
 
@@ -182,7 +210,9 @@
   <!-- knjižnica -->
   <Card id="library" title={t('dash.library')} span={spanOf('library', 4)} collapsed={collapsedOf('library')}>
     {#snippet actions()}
-      <button class="btn ghost" title={t('dash.show_listing')} onclick={() => onopen?.('library')}>→</button>
+      <button class="btn ghost" aria-label={t('dash.show_listing')} title={t('dash.show_listing')} onclick={() => onopen?.('library')}>
+        <Icon name="arrow-right" size={14} />
+      </button>
     {/snippet}
     <div class="metrics">
       <div class="metric"><b>{status?.items ?? 0}</b><span>{t('dash.items')}</span></div>
@@ -212,7 +242,7 @@
       {#if saving}<span class="grow small dim">{t('dash.saving')}</span>{/if}
     </div>
 
-    <FolderPicker open={picking} {lang} onpick={addFolder} onclose={() => (picking = false)} />
+    <FolderPicker open={picking} onpick={addFolder} onclose={() => (picking = false)} />
     <div class="row tight">
       <span class="grow small dim">{t('dash.virtual_folders')}</span>
       <span class="badge" class:ok={status?.views}>{status?.views ? (t('dash.on')) : (t('dash.off'))}</span>
@@ -223,12 +253,14 @@
   <Card id="posters" title={t('dash.posters')} span={spanOf('posters', 4)} collapsed={collapsedOf('posters')}>
     {#snippet actions()}
       <span class="badge" class:ok={posters?.tmdb_key} class:warn={!posters?.tmdb_key}>{posters?.tmdb_key ? 'TMDB' : (t('dash.no_key'))}</span>
-      <button class="btn ghost" title={t('dash.check_now')} onclick={refreshPosters}>⟳</button>
+      <button class="btn ghost" aria-label={t('dash.check_now')} title={t('dash.check_now')} onclick={refreshPosters}>
+        <Icon name="refresh" size={14} />
+      </button>
     {/snippet}
     <div class="metrics">
       <div class="metric ok"><b>{posters?.have ?? 0}</b><span>{t('dash.have')}</span></div>
       <div class="metric warn"><b>{posters?.pending ?? 0}</b><span>{t('dash.waiting')}</span></div>
-      <div class="metric err"><b>{posters?.none ?? 0}</b><span>{t('dash.none')}</span></div>
+      <div class="metric"><b>{posters?.none ?? 0}</b><span>{t('dash.none')}</span></div>
     </div>
     <div class="bar lg" style="margin-top: 12px">
       <i class="ok" style="width: {posterPercent}%"></i>
@@ -240,7 +272,7 @@
 
   <!-- diskovi -->
   <Card id="disks" title={t('dash.disks')} span={spanOf('disks', 4)} collapsed={collapsedOf('disks')}>
-    {#each (stats?.disks ?? []).slice(0, 6) as disk (disk.montirano)}
+    {#each diskovi.slice(0, 4) as disk (disk.montirano)}
       <div class="row">
         <span class="grow">
           <div class="name small">{disk.montirano}</div>
@@ -271,7 +303,7 @@
             <div class="name">{device.friendly_name || device.user_agent || device.ip}</div>
             <div class="sub mono">{device.ip} · {device.requests} {t('dash.requests')} · {ago(device.last_seen * 1000)}</div>
           </span>
-          <span class="badge violet">{device.profile}</span>
+          <span class="tag mono">{device.profile}</span>
         </div>
       {/each}
     {/if}
@@ -313,7 +345,9 @@
         <span class="dot {store.logSocket === 'open' ? 'live' : 'off'}"></span>
         {store.logSocket === 'open' ? (t('dash.live')) : (t('dash.offline'))}
       </span>
-      <button class="btn ghost" title={t('dash.full_log')} onclick={() => onopen?.('logs')}>→</button>
+      <button class="btn ghost" aria-label={t('dash.full_log')} title={t('dash.full_log')} onclick={() => onopen?.('logs')}>
+        <Icon name="arrow-right" size={14} />
+      </button>
     {/snippet}
     <div class="logs" style="max-height: 260px">
       {#each logs as line, index (index)}
@@ -332,3 +366,13 @@
     <button class="btn ghost" onclick={resetLayout}>{t('dash.reset_card_layout')}</button>
   </div>
 </div>
+
+<style>
+  .sparks {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 14px;
+    margin-top: 16px;
+  }
+  .spark-empty { height: 44px; display: grid; place-items: center; border-bottom: 1px solid var(--line); }
+</style>

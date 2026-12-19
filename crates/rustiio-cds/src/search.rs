@@ -82,7 +82,9 @@ pub fn parse_criteria(input: &str) -> Criteria {
 /// Vrijednosti iz `@refID = "5"` / `@id = "5"`.
 fn ref_ids(text: &str) -> Vec<String> {
     let mut ids = Vec::new();
-    let lower = text.to_lowercase();
+    // ASCII lowercase čuva dužinu u bajtovima — `to_lowercase()` menja dužinu
+    // za neka slova (`İ`), pa bi `&text[search_from..]` panikovao na granici char-a.
+    let lower = text.to_ascii_lowercase();
     for field in ["@refid", "@id"] {
         let mut search_from = 0;
         while let Some(found) = lower[search_from..].find(field) {
@@ -210,6 +212,28 @@ fn strip_operators(text: &str) -> String {
     result.trim().to_string()
 }
 
+/// Kandidati za `Search` (redovi iz baze) — zasebno od gradnje DIDL-a da server
+/// može prije ispisa da pripremi metapodatke (ffprobe) za ono što će vratiti.
+///
+/// `@refID` upit ne vraća redove baze (čita ih iz kataloga) — za njega je prazan.
+pub fn search_rows(store: &Store, request: &SearchRequest) -> Result<Vec<ItemRow>, CdsError> {
+    let criteria = parse_criteria(&request.criteria);
+    if !criteria.ref_ids.is_empty() {
+        return Ok(Vec::new());
+    }
+    if criteria.everything {
+        match criteria.kind {
+            Some(kind) => items::by_kind(store, kind, MAX_SEARCH_RESULTS),
+            None => items::recent_all(store, MAX_SEARCH_RESULTS),
+        }
+        .map_err(|error| CdsError::Index(error.to_string()))
+    } else {
+        fts::search_phrases(store, &criteria.phrases, criteria.any_of, criteria.kind, MAX_SEARCH_RESULTS)
+            .map_err(|error| CdsError::Index(error.to_string()))
+            .map(|hits| hits.into_iter().map(|hit| hit.item).collect())
+    }
+}
+
 /// Pretraži biblioteku i vrati DIDL (isti oblik kao `Browse`).
 pub fn search_catalog(
     store: &Store,
@@ -243,19 +267,7 @@ pub fn search_catalog(
         });
     }
 
-    let found: Vec<ItemRow> = if criteria.everything {
-        match criteria.kind {
-            Some(kind) => items::by_kind(store, kind, MAX_SEARCH_RESULTS),
-            None => items::recent_all(store, MAX_SEARCH_RESULTS),
-        }
-        .map_err(|error| CdsError::Index(error.to_string()))?
-    } else {
-        fts::search_phrases(store, &criteria.phrases, criteria.any_of, criteria.kind, MAX_SEARCH_RESULTS)
-            .map_err(|error| CdsError::Index(error.to_string()))?
-            .into_iter()
-            .map(|hit| hit.item)
-            .collect()
-    };
+    let found: Vec<ItemRow> = search_rows(store, request)?;
 
     let total = found.len() as u32;
     let objects: Vec<_> = found
@@ -445,5 +457,13 @@ mod tests {
         assert_eq!(empty.total, 0);
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn unicode_criteria_before_ref_id_does_not_panic() {
+        // `İ` se u lowercase-u siri na vise bajtova; rez id-eva po `search_from`
+        // indeksu iz drugog stringa je pukao na granici char-a.
+        let parsed = parse_criteria("dc:title contains \"İİİİİ\" and @refID = \"42\"");
+        assert_eq!(parsed.ref_ids, vec!["42".to_string()]);
     }
 }

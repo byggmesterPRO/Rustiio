@@ -33,6 +33,15 @@ pub enum Action {
 pub fn execute(action: Action, config_path: PathBuf) -> anyhow::Result<()> {
     let exe = std::env::current_exe().context("putanja do vlastitog programa")?;
     let exe = exe.canonicalize().unwrap_or(exe);
+    // Pod launchd/systemd/SCM radni direktorij nije korisnikov shell, pa relativna
+    // `--config ./config.toml` pokazuje na pogresno mjesto ili pukne.
+    let config_path = config_path.canonicalize().unwrap_or_else(|_| {
+        if config_path.is_absolute() {
+            config_path.clone()
+        } else {
+            std::env::current_dir().map(|dir| dir.join(&config_path)).unwrap_or(config_path.clone())
+        }
+    });
 
     #[cfg(target_os = "macos")]
     {

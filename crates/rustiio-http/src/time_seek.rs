@@ -20,7 +20,8 @@ pub fn parse_time_seek(header: &str) -> Option<TimeSeek> {
     // Prihvatamo i s prefiksom (`npt=`) i bez njega.
     let value = match value.split_once('=') {
         Some((key, rest)) if key.trim().eq_ignore_ascii_case("npt") => rest.trim(),
-        Some((_, rest)) => rest.trim(),
+        // Nepoznat kljuc (`foo=...`) nije NPT seek — ignorisi header.
+        Some(_) => return None,
         None => value,
     };
     let (start_raw, end_raw) = value.split_once('-')?;
@@ -47,11 +48,17 @@ pub fn parse_npt_time(raw: &str) -> Option<u64> {
         3 => (parts[0].trim().parse().ok()?, parts[1].trim().parse().ok()?, parts[2]),
         _ => return None,
     };
-    let seconds: f64 = seconds.trim().parse().ok()?;
-    if !seconds.is_finite() || seconds < 0.0 {
+    // Minute smeju biti 0..59; sekunde 0..59 u H:M:S obliku (golo sekundi `npt=860` sme >= 60).
+    if parts.len() > 1 && minutes >= 60 {
         return None;
     }
-    Some(hours * 3_600_000 + minutes * 60_000 + (seconds * 1000.0).round() as u64)
+    let seconds: f64 = seconds.trim().parse().ok()?;
+    if !seconds.is_finite() || seconds < 0.0 || (parts.len() > 1 && seconds >= 60.0) {
+        return None;
+    }
+    let sekunde = (seconds * 1000.0).round() as u64;
+    // Ogroman broj sati ne sme da prelomi `u64` (panic u debug, besmislen seek u release).
+    hours.checked_mul(3_600_000)?.checked_add(minutes.checked_mul(60_000)?)?.checked_add(sekunde)
 }
 
 /// Milisekunde -> `H:MM:SS.mmm` (format koji DLNA ocekuje u odgovoru).

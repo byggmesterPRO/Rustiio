@@ -123,6 +123,28 @@ impl Resource {
         self.caption_type = Some(kind.to_string());
         self
     }
+
+    /// Trajanje zapisa u DLNA obliku (`H:MM:SS.mmm`).
+    ///
+    /// Bez `duration` televizor ne zna koliko zapis traje, pa ne pokaže traku za
+    /// premotavanje — a Samsung tada ne pošalje ni `TimeSeekRange`, pa seek na
+    /// transkodiranom streamu ne radi (stream nema `Content-Length` ni Range).
+    pub fn with_duration(mut self, duration: &str) -> Self {
+        self.duration = Some(duration.to_string());
+        self
+    }
+}
+
+/// Trajanje u DLNA obliku: `H:MM:SS.mmm` (`0:53:26.000`).
+///
+/// Sat ide bez vodece nule (TV tako i vrati `npt`), milisekunde na tri mjesta jer
+/// `SS` bez njih neki uredjaji odbiju.
+pub fn format_duration(ms: u64) -> String {
+    let sati = ms / 3_600_000;
+    let minute = (ms / 60_000) % 60;
+    let sekunde = (ms / 1_000) % 60;
+    let milisekunde = ms % 1_000;
+    format!("{sati}:{minute:02}:{sekunde:02}.{milisekunde:03}")
 }
 
 /// Renderiraj popis objekata u jedan `<DIDL-Lite>` dokument.
@@ -232,6 +254,21 @@ mod tests {
         assert!(xml.contains("<dc:title>Film (2019).mkv</dc:title>"));
         assert!(xml.contains(r#"size="1500000000""#));
         assert!(xml.contains(r#"sec:CaptionInfoEx="http://10.0.0.1:8200/res/3/Film.srt" sec:type="srt""#));
+    }
+
+    #[test]
+    fn duration_goes_into_res_as_dlna_hms() {
+        // Samsung trazi `duration` na `res`; bez njega nema trake za premotavanje.
+        assert_eq!(format_duration(3_601_898), "1:00:01.898");
+        assert_eq!(format_duration(53_000), "0:00:53.000");
+        assert_eq!(format_duration(0), "0:00:00.000");
+
+        let movie = Object::item("2", "1", "Film", CLASS_VIDEO_ITEM).with_resource(
+            Resource::new("http://10.0.0.1:8200/tr/2/Film.ts", "http-get:*:video/mpeg:DLNA.ORG_OP=10")
+                .with_duration(&format_duration(3_601_898)),
+        );
+        let xml = render(&[movie]);
+        assert!(xml.contains(r#"duration="1:00:01.898""#), "{xml}");
     }
 
     #[test]

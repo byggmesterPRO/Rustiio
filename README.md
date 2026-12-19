@@ -248,7 +248,6 @@ ffmpeg_path = "ffmpeg"        # an ffmpeg bundled next to the binary wins over t
 ffprobe_path = "ffprobe"
 hw_accel = "auto"             # auto | none | nvenc | vaapi | qsv | videotoolbox | amf
 max_concurrent = 2
-buffer_secs = 30
 probe_duration = true         # needed for time-based seeking
 ```
 

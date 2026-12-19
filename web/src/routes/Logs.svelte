@@ -35,7 +35,7 @@
     const url = URL.createObjectURL(new Blob([text], { type: 'text/plain' }))
     const link = document.createElement('a')
     link.href = url
-    link.download = `rustiio-zapisnik-${Date.now()}.log`
+    link.download = `rustiio-log-${Date.now()}.log`
     link.click()
     URL.revokeObjectURL(url)
   }
@@ -55,15 +55,21 @@
     <span class="dot" class:off={store.logSocket !== 'open'}></span>
     {store.logSocket === 'open' ? t('logs.connected') : t('logs.disconnected')}
   </span>
-  <input class="field" style="flex: 1 1 200px" placeholder={t('logs.filter')} bind:value={needle} />
-  <select class="field" bind:value={level}>
+  <input
+    class="field"
+    style="flex: 1 1 200px"
+    aria-label={t('logs.filter')}
+    placeholder={t('logs.filter')}
+    bind:value={needle}
+  />
+  <select class="field" aria-label={t('logs.level')} bind:value={level}>
     <option value="">{t('logs.level')}: {t('common.all')}</option>
     <option value="INFO">INFO</option>
     <option value="WARN">WARN</option>
     <option value="ERROR">ERROR</option>
     <option value="DEBUG">DEBUG</option>
   </select>
-  <button class="btn" class:primary={!store.logsPaused} onclick={() => (store.logsPaused = !store.logsPaused)}>
+  <button class="btn" class:primary={!store.logsPaused} onclick={() => (store.logsPaused = !store.logsPaused)} aria-pressed={store.logsPaused}>
     {store.logsPaused ? t('logs.paused') : t('logs.live')}
   </button>
   <span class="spacer"></span>
@@ -80,17 +86,17 @@
   <div class="card-body">
     <div class="logs" bind:this={container} onscroll={onScroll}>
       {#each filtered as line, index (index)}
-        <div
+        <button
           class="log"
           class:error={line.level === 'ERROR'}
           class:warn={line.level === 'WARN'}
           onclick={() => copyLine(line)}
-          title={t('common.copy')}
+          title={`${t('common.copy')}: ${line.message}`}
         >
           <span class="t">{clockTime(line.at_ms)}</span>
           <span class="lvl {line.level}">{line.level}</span>
           <span class="msg">{line.message}</span>
-        </div>
+        </button>
       {:else}
         <div class="empty">{t('common.none')}</div>
       {/each}

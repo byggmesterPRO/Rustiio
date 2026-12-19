@@ -4,6 +4,8 @@
 //! (mape, jezik) traži ponovni pregled mapa, a ono što ne može (port, bind, udn,
 //! obitelj IP-a) traži restart servisa — zato `POST /api/restart`.
 
+use std::sync::atomic::{AtomicBool, Ordering};
+
 use axum::Router;
 use axum::extract::State;
 use axum::http::StatusCode;
@@ -83,17 +85,34 @@ async fn api_put(State(state): State<AppState>, body: String) -> impl IntoRespon
     .into_response()
 }
 
+/// Desktop aplikacija vrti server u istom procesu: `exit(0)` bi ugasio i prozor.
+static RESTART_DISABLED: AtomicBool = AtomicBool::new(false);
+
+/// Zove desktop aplikacija pri dizanju — `/api/restart` tada vraća 409 umesto da ugasi proces.
+pub fn disable_restart() {
+    RESTART_DISABLED.store(true, Ordering::SeqCst);
+}
+
 /// `POST /api/restart` — izađi iz procesa; systemd (`Restart=always`) ga digne u sekundi.
 ///
 /// Bez autorizacije — sučelje je zasad LAN-only (prijava/tokeni dolaze u Fazi 7).
 async fn api_restart() -> impl IntoResponse {
+    if RESTART_DISABLED.load(Ordering::SeqCst) {
+        return (
+            StatusCode::CONFLICT,
+            axum::Json(json!({
+                "greska": "Restart nije dostupan u desktop aplikaciji — zatvori i otvori prozor."
+            })),
+        )
+            .into_response();
+    }
     crate::api::logs::note("WARN", "rustiio_server::api::settings", "restart zatražen iz web sučelja");
     tokio::spawn(async {
         // Kratka stanka da odgovor stigne do browsera prije nego proces padne.
         tokio::time::sleep(std::time::Duration::from_millis(400)).await;
         std::process::exit(0);
     });
-    axum::Json(json!({ "restart": true, "poruka": "servis se diže za nekoliko sekundi" }))
+    axum::Json(json!({ "restart": true, "poruka": "servis se diže za nekoliko sekundi" })).into_response()
 }
 
 /// Osnovna pravila — bolje reći grešku nego spremiti config s kojim se server ne diže.

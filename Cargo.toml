@@ -47,6 +47,7 @@ clap = { version = "4", features = ["derive", "env"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 quick-xml = "0.38"
+sha2 = "0.10"
 socket2 = { version = "0.5", features = ["all"] }
 uuid = { version = "1", features = ["v4"] }
 httpdate = "1"

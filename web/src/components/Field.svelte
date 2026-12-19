@@ -12,7 +12,7 @@
   // „field.en" i `text()` uvijek padne na hrvatski — polja su ostajala
   // hrvatska i kad je sučelje na engleskom.
   const lang = $derived(i18n.lang)
-  const text = (item) => (item && typeof item === 'object' ? (item[lang] ?? item.hr ?? '') : (item ?? ''))
+  const text = (item) => (item && typeof item === 'object' ? (item[lang] ?? item.en ?? '') : (item ?? ''))
   const type = $derived(meta.type)
   const label = $derived(text(meta.label))
   const help = $derived(text(meta.help))
@@ -70,8 +70,8 @@
     onchange(list)
   }
 
-  function removeRoot(index) {
-    onchange((Array.isArray(value) ? value : []).filter((_, item) => item !== index))
+  function removeRoot(removeIndex) {
+    onchange((Array.isArray(value) ? value : []).filter((_, index) => index !== removeIndex))
   }
 
   function addRoot() {
@@ -185,7 +185,13 @@
       </div>
 
     {:else if type === 'enum'}
-      <select class="select" style="max-width: 260px" value={value ?? ''} onchange={(event) => onchange(event.currentTarget.value)}>
+      <select
+        class="select"
+        style="max-width: 260px"
+        aria-label={label}
+        value={value ?? ''}
+        onchange={(event) => onchange(event.currentTarget.value)}
+      >
         {#each meta.options ?? [] as option}
           <option value={option}>{option}</option>
         {/each}
@@ -200,6 +206,7 @@
           class="input num"
           type="number"
           style="max-width: 150px"
+          aria-label={label}
           min={meta.min}
           max={meta.max}
           step={meta.step ?? 1}
@@ -223,6 +230,7 @@
         <input
           class="input mono"
           style="width: 130px"
+          aria-label={label}
           placeholder={t('field.tag_add')}
           bind:value={tagInput}
           onkeydown={(event) => {
@@ -239,10 +247,11 @@
       <div class="roots">
         {#each Array.isArray(value) ? value : [] as root, index}
           <div class="root-row">
-            <input class="input" placeholder={t('field.root_label')} value={root.label ?? ''} onchange={(event) => setRoot(index, 'label', event.currentTarget.value)} />
+            <input class="input" aria-label={t('field.root_label')} placeholder={t('field.root_label')} value={root.label ?? ''} onchange={(event) => setRoot(index, 'label', event.currentTarget.value)} />
             <input
               class="input mono"
               class:bad={root.path && !isAbsolute(root.path)}
+              aria-label={t('field.root_path')}
               title={root.path && !isAbsolute(root.path) ? t('field.absolute_hint') : ''}
               placeholder="/putanja/do/mape"
               value={root.path ?? ''}
@@ -276,7 +285,7 @@
       />
 
     {:else if type === 'json'}
-      <textarea class="textarea mono" rows="6" bind:value={jsonText} onblur={commitJson}></textarea>
+      <textarea class="textarea mono" rows="6" aria-label={label} bind:value={jsonText} onblur={commitJson}></textarea>
       {#if jsonError}<span class="hint" style="color: var(--err)">{jsonError}</span>{/if}
 
     {:else}
@@ -284,6 +293,7 @@
         class="input"
         class:mono={meta.mono}
         style="max-width: 460px"
+        aria-label={label}
         placeholder={text(meta.placeholder)}
         bind:value={draft}
         onfocus={() => (editing = true)}

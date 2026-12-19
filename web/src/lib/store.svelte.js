@@ -149,18 +149,35 @@ export async function rescan() {
 export async function refreshPosters() {
   try {
     const result = await post('/api/posters/refresh')
-    toast('ok', `${t('common.posters')}: ${result?.obradeno ?? 0} / ${result?.dohvaceno ?? 0}`)
+    toast('ok', `${t('common.posters')}: ${result?.reset ?? 0}`)
     await refreshStatus()
   } catch (error) {
     fail('err.posters', error)
   }
 }
 
+/// Ponovno razriješi metapodatke/postere za celu biblioteku (korijene i njihovu decu).
+export async function refreshAllImages(onProgress) {
+  const root = await get('/api/browse?id=0&limit=50')
+  const roots = (root.items ?? []).filter((item) => item.container).map((item) => item.id)
+  let total = 0
+  for (const id of roots) {
+    const branch = await get(`/api/browse?id=${encodeURIComponent(id)}&limit=500`)
+    for (const child of branch.items ?? []) {
+      const result = await post('/api/metadata/refresh', { id: child.id })
+      total += result?.found ?? 0
+      onProgress?.(total)
+    }
+  }
+  return total
+}
+
 export async function saveSettings(config) {
   const result = await put('/api/settings', config)
   toast('ok', t('common.saved'))
   if (result?.restart_potreban) {
-    toast('warn', `Restart potreban za: ${result.promijenjena.slice(1).join(', ') || 'port/adresa'}`, 9000)
+    const polja = (result?.promijenjena ?? []).slice(0, 4).join(', ')
+    toast('warn', polja ? `${t('settings.restart_needed')}: ${polja}` : t('settings.restart_needed'), 9000)
   }
   await refreshStatus()
   return result
@@ -206,6 +223,8 @@ export async function restartServer() {
 }
 
 function pushLog(line) {
+  // Pauza u Zapisniku zaustavlja i priliv, ne samo prikaz.
+  if (store.logsPaused) return
   if (store.logs.length >= LOG_LIMIT) {
     store.logs = [...store.logs.slice(-Math.floor(LOG_LIMIT * 0.75)), line]
   } else {
@@ -219,12 +238,12 @@ let started = false
 
 export async function start({ force = false } = {}) {
   if (started && !force) return
-  started = true
   stop()
+  started = true
 
   await refreshStatus()
   setLocale(store.status?.ui_language ?? 'auto')
-  await Promise.all([refreshStats(), refreshStreams(), refreshDevices(), refreshLibrary()])
+  await Promise.all([refreshStats(), refreshStreams(), refreshDevices(), refreshProfiles(), refreshLibrary()])
 
   // Zadržane linije prije živog toka (da UI nije prazan prvih sekundi).
   try {

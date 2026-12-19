@@ -1,37 +1,11 @@
 <script>
   // Biranje mape s videom: pregleda datotečni sustav servera, korisnik samo klikne.
   // Isto radi u browseru i u desktop aplikaciji jer je sučelje jedno te isto.
-  let { open = false, start = '', onpick = () => {}, onclose = () => {}, lang = 'hr' } = $props()
+  import { t } from '../lib/i18n.svelte.js'
+  import { trapFocus } from '../lib/focus.js'
 
-  const hr = {
-    title: 'Odaberi mapu s videom',
-    here: 'videa u ovoj mapi',
-    inside: 'podmapa',
-    videos: 'videa',
-    pick: 'Odaberi ovu mapu',
-    cancel: 'Odustani',
-    up: 'Roditeljska mapa',
-    empty: 'Nema podmapa.',
-    loading: 'Čitam mapu…',
-    shortcuts: 'Brzi put',
-    chosen: 'Odabrano',
-    notAbsolute: 'Putanja mora biti apsolutna (počinje s „/"). Odaberi mapu iz popisa.',
-  }
-  const en = {
-    title: 'Pick the folder with your video',
-    here: 'videos in this folder',
-    inside: 'subfolders',
-    videos: 'videos',
-    pick: 'Use this folder',
-    cancel: 'Cancel',
-    up: 'Parent folder',
-    empty: 'No subfolders.',
-    loading: 'Reading folder…',
-    shortcuts: 'Shortcuts',
-    chosen: 'Selected',
-    notAbsolute: 'The path must be absolute (start with "/"). Pick a folder from the list.',
-  }
-  const t = $derived(lang === 'en' ? en : hr)
+  let { open = false, start = '', onpick = () => {}, onclose = () => {} } = $props()
+
 
   let path = $state('')
   let listing = $state(null)
@@ -51,20 +25,33 @@
 
   const isAbsolute = (candidate) => String(candidate ?? '').startsWith('/') || /^[A-Za-z]:[/\\]/.test(String(candidate ?? ''))
 
+  let loadSeq = 0
   async function load(target) {
+    const seq = ++loadSeq
     busy = true
     error = ''
     try {
       const query = target ? `?path=${encodeURIComponent(target)}` : ''
       const response = await fetch(`/api/fs/list${query}`, { headers: { accept: 'application/json' } })
-      if (!response.ok) throw new Error(`HTTP ${response.status}`)
-      listing = await response.json()
+      // Brzi klik A pa B: sporiji odgovor za A ne sme pregaziti prikaz B.
+      if (seq !== loadSeq) return
+      const text = await response.text()
+      if (seq !== loadSeq) return
+      let data = null
+      try {
+        data = JSON.parse(text)
+      } catch {
+        data = null
+      }
+      if (!response.ok) throw new Error(data?.greska || text.trim() || `HTTP ${response.status}`)
+      if (!data) throw new Error(`HTTP ${response.status}`)
+      listing = data
       path = listing.path ?? ''
       error = listing.error ?? ''
     } catch (failure) {
-      error = String(failure?.message ?? failure)
+      if (seq === loadSeq) error = String(failure?.message ?? failure)
     } finally {
-      busy = false
+      if (seq === loadSeq) busy = false
     }
   }
 
@@ -79,7 +66,7 @@
   /// Odabir je moguć samo s apsolutnom putanjom — server takvu i traži.
   function useFolder() {
     if (!isAbsolute(path)) {
-      error = t.notAbsolute
+      error = t('picker.notAbsolute')
       return
     }
     onpick(path)
@@ -91,10 +78,10 @@
 
 {#if open}
   <div class="picker-backdrop" role="presentation" onclick={(event) => event.target === event.currentTarget && onclose()}>
-    <div class="picker" role="dialog" aria-modal="true" aria-label={t.title}>
+    <div class="picker" role="dialog" aria-modal="true" aria-label={t('picker.title')} use:trapFocus>
       <header class="picker-head">
-        <b>{t.title}</b>
-        <button class="btn ghost" type="button" title={t.cancel} onclick={onclose}>✕</button>
+        <b>{t('picker.title')}</b>
+        <button class="btn ghost" type="button" title={t('picker.cancel')} onclick={onclose}>✕</button>
       </header>
 
       <div class="picker-path mono" title={path}>{path}</div>
@@ -105,16 +92,16 @@
           {#if index < segments.length - 1}<span class="picker-sep">›</span>{/if}
         {/each}
         {#if listing?.parent}
-          <button class="btn ghost sm" type="button" title={t.up} onclick={() => load(listing.parent)}>↑</button>
+          <button class="btn ghost sm" type="button" title={t('picker.up')} onclick={() => load(listing.parent)}>↑</button>
         {/if}
         <span class="picker-count">
-          {t.here}: {listing?.videos ?? 0}
+          {t('picker.here')}: {listing?.videos ?? 0}
         </span>
       </div>
 
       {#if listing?.shortcuts?.length}
         <div class="picker-short">
-          <span class="picker-label">{t.shortcuts}</span>
+          <span class="picker-label">{t('picker.shortcuts')}</span>
           {#each listing.shortcuts as shortcut}
             <button class="picker-chip" type="button" onclick={() => load(shortcut.path)}>{shortcut.name}</button>
           {/each}
@@ -127,9 +114,9 @@
 
       <div class="picker-list">
         {#if busy && !listing?.dirs?.length}
-          <p class="hint">{t.loading}</p>
+          <p class="hint">{t('picker.loading')}</p>
         {:else if !listing?.dirs?.length}
-          <p class="hint">{t.empty}</p>
+          <p class="hint">{t('picker.empty')}</p>
         {:else}
           {#each listing.dirs as dir}
             <button class="picker-row" type="button" onclick={() => load(dir.path)}>
@@ -138,8 +125,8 @@
               </svg>
               <span class="picker-name">{dir.name}</span>
               <span class="picker-meta">
-                {#if dir.videos}<span class="badge ok">{t.videos}: {dir.videos}</span>{/if}
-                {#if dir.folders}<span class="badge">{t.inside}: {dir.folders}</span>{/if}
+                {#if dir.videos}<span class="badge ok">{t('picker.videos')}: {dir.videos}</span>{/if}
+                {#if dir.folders}<span class="badge">{t('picker.inside')}: {dir.folders}</span>{/if}
               </span>
             </button>
           {/each}
@@ -147,11 +134,11 @@
       </div>
 
       <footer class="picker-foot">
-        <span class="picker-picked mono">{t.chosen}: {path}</span>
+        <span class="picker-picked mono">{t('picker.chosen')}: {path}</span>
         <span class="spacer"></span>
-        <button class="btn" type="button" onclick={onclose}>{t.cancel}</button>
+        <button class="btn" type="button" onclick={onclose}>{t('picker.cancel')}</button>
         <button class="btn primary" type="button" disabled={busy} onclick={useFolder}>
-          {t.pick}
+          {t('picker.pick')}
         </button>
       </footer>
     </div>

@@ -28,7 +28,7 @@ function datoteke(dir, out = []) {
   for (const entry of readdirSync(dir)) {
     const path = join(dir, entry)
     if (statSync(path).isDirectory()) datoteke(path, out)
-    else if (entry.endsWith('.svelte')) out.push(path)
+    else if (entry.endsWith('.svelte') || (entry.endsWith('.js') && entry !== 'strings.js')) out.push(path)
   }
   return out
 }

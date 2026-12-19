@@ -58,7 +58,8 @@ impl DurationProbe {
 }
 
 fn run_ffprobe(program: &str, path: &Path) -> Option<u64> {
-    let output = Command::new(program)
+    let mut naredba = Command::new(program);
+    naredba
         .args([
             "-v",
             "error",
@@ -67,14 +68,14 @@ fn run_ffprobe(program: &str, path: &Path) -> Option<u64> {
             "-of",
             "default=noprint_wrappers=1:nokey=1",
         ])
-        .arg(path)
-        .output();
+        .arg(path);
+    let output = crate::process::izvrsi(&mut naredba, std::time::Duration::from_secs(15));
 
     match output {
-        Ok(output) if output.status.success() => {
+        Some(output) if output.status.success() => {
             parse_ffprobe_duration(&String::from_utf8_lossy(&output.stdout))
         }
-        Ok(output) => {
+        Some(output) => {
             debug!(
                 path = %path.display(),
                 stderr = %String::from_utf8_lossy(&output.stderr).trim(),
@@ -82,8 +83,11 @@ fn run_ffprobe(program: &str, path: &Path) -> Option<u64> {
             );
             None
         }
-        Err(err) => {
-            warn!(program = program, error = %err, "ffprobe se ne moze pokrenuti (trajanje nedostupno)");
+        None => {
+            warn!(
+                program = program,
+                "ffprobe se ne moze pokrenuti ili je prekoracio rok (trajanje nedostupno)"
+            );
             None
         }
     }

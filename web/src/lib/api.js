@@ -11,10 +11,20 @@ async function parse(response) {
     }
   }
   if (!response.ok) {
-    const message = data?.greska || data?.error || `HTTP ${response.status}`
+    const message = data?.greska || data?.error || data?.poruka || `HTTP ${response.status}`
     throw new Error(message)
   }
   return data
+}
+
+/// Dohvat čistog teksta (npr. TOML profila): ne parsira JSON.
+export async function getText(path, options = {}) {
+  const response = await fetch(path, { headers: { accept: 'text/plain' }, ...options })
+  const text = await response.text()
+  if (!response.ok) {
+    throw new Error(text.trim() || `HTTP ${response.status}`)
+  }
+  return text
 }
 
 export async function get(path, options = {}) {
@@ -65,8 +75,8 @@ export function openLogs(onLine, onState) {
     }
     socket.onerror = () => onState?.('error')
     socket.onclose = () => {
-      onState?.('closed')
       if (closed) return
+      onState?.('closed')
       retry = Math.min(retry + 1, 6)
       setTimeout(connect, 500 * retry)
     }

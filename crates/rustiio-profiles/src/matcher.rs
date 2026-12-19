@@ -24,14 +24,15 @@ impl DeviceIdentity {
     /// User-Agent i dalje odlucuje koji profil vrijedi (matcher gleda cijeli
     /// identitet), ali zapis i vezani profil ostaju jedan po uredjaju.
     pub fn key(&self) -> String {
-        // Lokalne adrese (127.x) ne razlikuju uredjaje, pa tamo UA ostaje kljuc.
-        let adresa = self
-            .ip
-            .as_deref()
-            .map(str::trim)
-            .filter(|ip| !ip.is_empty() && !ip.starts_with("127.") && ip.trim() != "::1")
-            .map(|ip| {
-                ip.split_once(':').map(|(cisto, _)| cisto.to_string()).unwrap_or_else(|| ip.to_string())
+        // Lokalne adrese (127.x, ::1) ne razlikuju uredjaje, pa tamo UA ostaje kljuc.
+        let adresa =
+            self.ip.as_deref().map(str::trim).filter(|ip| !ip.is_empty()).map(normalize_ip).filter(|ip| {
+                let lower = ip.to_ascii_lowercase();
+                !lower.starts_with("127.")
+                    && lower != "::1"
+                    && lower != "0:0:0:0:0:0:0:1"
+                    && !lower.starts_with("::ffff:127.")
+                    && !lower.is_empty()
             });
         if let Some(ip) = adresa {
             return format!("ip:{ip}");
@@ -44,6 +45,25 @@ impl DeviceIdentity {
         }
         format!("ip:{}", self.ip.as_deref().unwrap_or("nepoznat"))
     }
+}
+
+/// Skini port sa adrese ako postoji; IPv6 (`fe80::1`, `[::1]:8200`) ostaje ceo.
+fn normalize_ip(raw: &str) -> String {
+    let text = raw.trim();
+    if let Some(rest) = text.strip_prefix('[') {
+        if let Some((host, _port)) = rest.split_once("]:") {
+            return host.to_string();
+        }
+        if let Some(host) = rest.strip_suffix(']') {
+            return host.to_string();
+        }
+    }
+    if let Some((host, port)) = text.rsplit_once(':') {
+        if !host.contains(':') && !port.is_empty() && port.chars().all(|c| c.is_ascii_digit()) {
+            return host.to_string();
+        }
+    }
+    text.to_string()
 }
 
 #[derive(Debug, Clone)]
@@ -63,9 +83,12 @@ pub struct ProfileSet {
 
 impl ProfileSet {
     pub fn new(profiles: Vec<Profile>) -> Self {
+        // Pravi `generic` po ID-u; `id != "generic"` je bio pogresan filter i
+        // nikad nije nasao ugradjeni 00-generic.toml.
         let generic = profiles
             .iter()
-            .find(|profile| profile.rules.is_empty() && profile.id != "generic")
+            .find(|profile| profile.id == "generic")
+            .or_else(|| profiles.iter().find(|profile| profile.rules.is_empty()))
             .cloned()
             .unwrap_or_default();
         Self { profiles, generic }
@@ -98,7 +121,7 @@ impl ProfileSet {
                 continue;
             }
             let better = match &best {
-                Some(current) => score > current.score,
+                Some(current) => score >= current.score,
                 None => true,
             };
             if better {
@@ -125,6 +148,10 @@ impl ProfileSet {
 
     /// Dodaj/pregazi profil (korisnicki profili imaju prednost nad ugradjenima).
     pub fn upsert(&mut self, profile: Profile) {
+        let is_generic = profile.id == "generic" || profile.id == self.generic.id;
+        if is_generic {
+            self.generic = profile.clone();
+        }
         match self.profiles.iter().position(|existing| existing.id == profile.id) {
             Some(index) => self.profiles[index] = profile,
             None => self.profiles.push(profile),
@@ -169,7 +196,8 @@ fn score_profile(profile: &Profile, identity: &DeviceIdentity) -> (u32, Vec<Stri
     let mut reasons = Vec::new();
 
     if let Some(ip) = identity.ip.as_deref() {
-        if profile.rules.ip.iter().any(|rule| rule.trim() == ip.trim()) {
+        let ip = normalize_ip(ip);
+        if profile.rules.ip.iter().any(|rule| normalize_ip(rule) == ip) {
             score += 100;
             reasons.push(format!("IP {ip}"));
         }

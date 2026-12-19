@@ -102,6 +102,10 @@ pub fn run(action: Action, exe: &Path, config_path: &Path) -> anyhow::Result<()>
                 std::fs::create_dir_all(dir).context("mapa LaunchAgents")?;
             }
             let log = log_path();
+            // Vec ucitan posao sa istim labelom odbija novi `bootstrap` — prvo ga skini.
+            if is_loaded() {
+                unload(&file);
+            }
             std::fs::write(&file, plist(exe, config_path, &log))
                 .with_context(|| format!("pisanje {}", file.display()))?;
             // Novi nacin (bootstrap) pa stariji (load -w) ako prvi ne prođe.
@@ -117,11 +121,16 @@ pub fn run(action: Action, exe: &Path, config_path: &Path) -> anyhow::Result<()>
             report("launchd", &file, is_loaded(), &format!("dnevnik: {}", log.display()));
         }
         Action::Uninstall => {
-            unload(&file);
+            let unloaded = unload(&file);
             if file.exists() {
                 std::fs::remove_file(&file).with_context(|| format!("brisanje {}", file.display()))?;
             }
-            report("launchd", &file, false, "usluga je zaustavljena i obrisana");
+            let hint = if unloaded || !is_loaded() {
+                "usluga je zaustavljena i obrisana"
+            } else {
+                "datoteka je obrisana, ali launchd nije potvrdio zaustavljanje (provjeri: launchctl print gui/<uid>/net.vaha.rustiio)"
+            };
+            report("launchd", &file, false, hint);
         }
         Action::Status => {
             report("launchd", &file, is_loaded(), &format!("dnevnik: {}", log_path().display()));

@@ -9,6 +9,7 @@ pub mod mediainfo;
 pub mod metadata;
 pub mod naming;
 pub mod probe;
+pub mod process;
 pub mod scan;
 pub mod series;
 pub mod store;
@@ -20,7 +21,9 @@ pub use metadata::{Enricher, Poster, Query, Source, guess_title};
 pub use probe::DurationProbe;
 pub use scan::{Catalog, Node, NodeKind, ScanOptions, classify, scan};
 pub use series::SeriesInfo;
-pub use store::{ItemRow, Position, ScanItem, SearchHit, Store, SyncReport, SyncSummary, adopt_catalog};
+pub use store::{
+    ItemRow, Position, ScanItem, SearchHit, Store, SyncReport, SyncSummary, adopt_catalog, adopt_catalog_with,
+};
 pub use watch::{DEFAULT_QUIET, LibraryWatcher, watchable_roots};
 
 /// Ekstenzije titlova koje prepoznajemo (DJELJENO s CDS-om i HTTP slojem).

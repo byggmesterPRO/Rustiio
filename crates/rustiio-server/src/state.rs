@@ -3,12 +3,14 @@
 use std::collections::HashSet;
 // Za kratke, sinkrone sekcije (jezik sučelja) — tokijev RwLock traži `.await`.
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, RwLock as SyncRwLock};
 use std::time::{Duration, Instant};
 
 use rustiio_core::DeviceIdentity;
 use rustiio_core::config::Config;
 use rustiio_library::metadata::Enricher;
+use rustiio_library::store::items;
 use rustiio_library::{Catalog, DurationProbe, MediaProbe, NodeKind, ScanOptions, Store, scan};
 use rustiio_profiles::capture::DeviceRecord;
 use rustiio_profiles::{Capture, ProfileSet};
@@ -57,6 +59,17 @@ pub struct AppState {
 
     /// Mapa s korisnickim profilima.
     profiles_dir: Arc<PathBuf>,
+    /// Prolaz dohvata postera upravo radi (sprijeci da se dva skena zalepe na isti posao).
+    poster_pass: Arc<AtomicBool>,
+    /// Isto za sličice epizoda.
+    still_pass: Arc<AtomicBool>,
+    /// Isto za ffprobe prolaz nad novim datotekama.
+    probe_pass: Arc<AtomicBool>,
+    /// Jedan sken u isto vrijeme: auto-sken, watcher, `/api/rescan` i prepare worker
+    /// inace mogu da krenu paralelno i gaze isti katalog/bazu.
+    scan_lock: Arc<tokio::sync::Mutex<()>>,
+    /// Dopuna metapodataka (dubina boje, jezici titlova) — jedan prolaz u isto vreme.
+    backfill_pass: Arc<AtomicBool>,
     started: Instant,
 }
 
@@ -104,8 +117,10 @@ impl AppState {
     /// Zamijeni bazu u memoriji pravom (datoteka) i uskladi id-eve kataloga.
     pub fn with_store(mut self, store: Store) -> Self {
         self.store = Arc::new(store);
+        let configured: Vec<std::path::PathBuf> =
+            self.config.library.roots.iter().map(|root| root.path.clone()).collect();
         if let Ok(mut catalog) = self.catalog.try_write() {
-            let summary = crate::library::sync_catalog(&self.store, &mut catalog);
+            let summary = crate::library::sync_catalog(&self.store, &mut catalog, &configured);
             info!(roots = summary.roots, remapped = summary.remapped, "katalog prebacen na id-eve iz baze");
         }
         // Uređaji se pamte u bazi, ali se ovdje (gdje je prava baza, ne ona u
@@ -136,7 +151,9 @@ impl AppState {
         // Dohvat postera: obitelj adresa iz configa (kucne mreze cesto imaju polomljen IPv6).
         let enricher = Enricher::from_env(PathBuf::from("art"), &config.network.ip_family);
         let mut catalog = catalog;
-        crate::library::sync_catalog(&store, &mut catalog);
+        let configured: Vec<std::path::PathBuf> =
+            config.library.roots.iter().map(|root| root.path.clone()).collect();
+        crate::library::sync_catalog(&store, &mut catalog, &configured);
 
         let duration_probe = Arc::new(DurationProbe::new(
             config.transcode.ffprobe_path.clone(),
@@ -193,6 +210,11 @@ impl AppState {
             enricher: Arc::new(enricher),
             config_path: Arc::new(PathBuf::new()),
             profiles_dir: Arc::new(PathBuf::from("profiles")),
+            poster_pass: Arc::new(AtomicBool::new(false)),
+            still_pass: Arc::new(AtomicBool::new(false)),
+            probe_pass: Arc::new(AtomicBool::new(false)),
+            scan_lock: Arc::new(tokio::sync::Mutex::new(())),
+            backfill_pass: Arc::new(AtomicBool::new(false)),
             started: Instant::now(),
         }
     }
@@ -222,12 +244,27 @@ impl AppState {
     ///
     /// Nakon skena salje evente pretplacenim uredjajima — inace TV drzi stari popis.
     pub async fn rescan(&self) -> usize {
-        let mut fresh = scan(&self.scan_options);
-        let summary = crate::library::sync_catalog(&self.store, &mut fresh);
+        // Sken je blokirajuc (obilazak diska), pa ide u `spawn_blocking`, i to jedan
+        // po jedan — paralelni skenovi bi gaze isti katalog i bazu.
+        let _guard = self.scan_lock.lock().await;
+        let options = Arc::clone(&self.scan_options);
+        let mut fresh = tokio::task::spawn_blocking(move || scan(&options)).await.unwrap_or_default();
+        let configured: Vec<std::path::PathBuf> =
+            self.config.library.roots.iter().map(|root| root.path.clone()).collect();
+        let summary = crate::library::sync_catalog(&self.store, &mut fresh, &configured);
         let count = fresh.len();
+        // `updated` sada broji samo stvarne promjene (usporedba redaka u `items::sync`).
+        let changed = summary.added + summary.updated + summary.removed > 0;
         let update_id = {
             let mut catalog = self.catalog.write().await;
-            let next_update_id = catalog.update_id.wrapping_add(1).max(fresh.update_id);
+            // Bez promjene se `update_id` NE dize — inace auto-sken svakih 15 min
+            // posalje uredjajima event da se knjiznica promijenila, a neki playeri
+            // na to prekinu reprodukciju.
+            let next_update_id = if changed {
+                catalog.update_id.wrapping_add(1).max(fresh.update_id)
+            } else {
+                catalog.update_id.max(fresh.update_id)
+            };
             *catalog = fresh;
             catalog.update_id = next_update_id;
             next_update_id
@@ -236,13 +273,113 @@ impl AppState {
             added = summary.added,
             updated = summary.updated,
             removed = summary.removed,
+            promjena = changed,
             "sken upisan u bazu"
         );
+        if !changed {
+            return count;
+        }
+        // Kesevima se vjeruje dok se datoteke ne promijene — ciscenje na svakom
+        // skenu tjeralo je ffprobe da radi iznova pri svakoj reprodukciji.
         self.duration_probe.clear();
         self.media_probe.clear();
         self.warm_probe_from_db();
         self.notify_all(update_id).await;
+        // Novi filmovi/serije nemaju poster dok neki prolaz ne prođe — a prolaz je
+        // dosad radio samo pri dizanju, pa je sve dodano u radu ostajalo bez slike.
+        if summary.added > 0 {
+            self.spawn_missing_posters();
+            self.spawn_missing_probes();
+        }
+        // Prolaz i sam ne ponavlja objekte koje je propustio (slika je uz datoteku
+        // došla poslije skena), pa ga auto-sken ponovno zakuca dok nešto čeka.
+        self.spawn_pending_art();
         count
+    }
+
+    /// ffprobe za nove datoteke, u pozadini — bez toga nemaju trajanje (TV ne moze
+    /// premotavati) ni metapodatke, pa ih svaka reprodukcija mjeri iznova.
+    pub fn spawn_missing_probes(&self) {
+        if !self.config.transcode.enabled {
+            return;
+        }
+        if self.probe_pass.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        let worker = self.clone();
+        tokio::spawn(async move {
+            let probed = worker.warm_media_cache(500).await;
+            worker.probe_pass.store(false, Ordering::SeqCst);
+            if probed > 0 {
+                info!(probed, "metapodaci za nove objekte pripremljeni");
+            }
+        });
+    }
+
+    /// Prolaz dohvata postera za objekte bez slike, u pozadini i samo jedan u isti mah.
+    ///
+    /// Zove se nakon skena koji je našao nove datoteke i pri dizanju servera.
+    /// `mark_missing` je namjerno `false` — offline pokretanje ne smije trajno
+    /// zapisati „nema ga" (to smije samo `/api/posters/refresh`).
+    pub fn spawn_missing_posters(&self) {
+        if !self.config.library.posters {
+            return;
+        }
+        if self.poster_pass.swap(true, Ordering::SeqCst) {
+            info!("prolaz postera vec radi — preskacem");
+            return;
+        }
+        let worker = self.clone();
+        tokio::spawn(async move {
+            let state = worker.clone();
+            let processed = tokio::task::spawn_blocking(move || enrich_posters(&state, 25, false, 200))
+                .await
+                .unwrap_or(0);
+            worker.poster_pass.store(false, Ordering::SeqCst);
+            if processed > 0 {
+                info!(processed, "posteri za nove objekte dohvaceni");
+            }
+        });
+    }
+
+    /// Sličice epizoda: kadar za svaku epizodu koja ga još nema, u pozadini.
+    ///
+    /// Odvojeno od postera namjerno: plakat serijala (`items.poster`) i kadar
+    /// epizode (`items.still`) su dvije slike s dva različita pravila.
+    pub fn spawn_missing_stills(&self) {
+        if !self.config.library.posters {
+            return;
+        }
+        if self.still_pass.swap(true, Ordering::SeqCst) {
+            info!("prolaz slicica vec radi — preskacem");
+            return;
+        }
+        let worker = self.clone();
+        tokio::spawn(async move {
+            let state = worker.clone();
+            let processed =
+                tokio::task::spawn_blocking(move || enrich_stills(&state, 25, 200)).await.unwrap_or(0);
+            worker.still_pass.store(false, Ordering::SeqCst);
+            if processed > 0 {
+                info!(processed, "slicice epizoda dohvacene");
+            }
+        });
+    }
+
+    /// Prolaz postera/sličica **samo ako nešto stvarno čeka** sliku.
+    ///
+    /// Prolaz se sam ne vraća na objekte koje je jednom propustio (sken je vidio
+    /// datoteku prije nego je uz nju stigla slika), pa je auto-sken taj koji
+    /// ponovno zakuca — inače novi film ostane bez plakata zauvijek.
+    pub fn spawn_pending_art(&self) {
+        let posters = items::poster_stats(&self.store).map(|stats| stats.pending).unwrap_or(0);
+        if posters > 0 {
+            self.spawn_missing_posters();
+        }
+        let stills = items::stills_pending(&self.store).unwrap_or(0);
+        if stills > 0 {
+            self.spawn_missing_stills();
+        }
     }
 
     /// Napuni `MediaProbe` cache iz baze (nakon restarta nema ponovnog ffprobe-a).
@@ -251,15 +388,20 @@ impl AppState {
 
         // Zapisi iz starijih shema nemaju dubinu boje; dopuni je u pozadini da
         // prvi TV koji naleti na 10-bit fajl ne dobije original koji ne otvara.
-        let store = Arc::clone(&self.store);
-        let probe = Arc::clone(&self.media_probe);
-        let ffmpeg = self.sessions.ffmpeg_path().to_string();
-        std::thread::spawn(move || {
-            let updated = crate::library::backfill_bit_depth(&store, &probe, &ffmpeg);
-            if updated > 0 {
-                info!(count = updated, "dopunjeni metapodaci (dubina boje, jezici titlova)");
-            }
-        });
+        // Jedan takav prolaz u isto vrijeme (rescan ga zove svaki put kad se nesto promijeni).
+        if !self.backfill_pass.swap(true, Ordering::SeqCst) {
+            let store = Arc::clone(&self.store);
+            let probe = Arc::clone(&self.media_probe);
+            let ffmpeg = self.sessions.ffmpeg_path().to_string();
+            let state = self.clone();
+            std::thread::spawn(move || {
+                let updated = crate::library::backfill_bit_depth(&store, &probe, &ffmpeg);
+                state.backfill_pass.store(false, Ordering::SeqCst);
+                if updated > 0 {
+                    info!(count = updated, "dopunjeni metapodaci (dubina boje, jezici titlova)");
+                }
+            });
+        }
 
         count
     }
@@ -297,9 +439,20 @@ impl AppState {
 
         let mut delivered = 0;
         for (service, body) in bodies {
-            for subscription in self.gena.list(service) {
-                let sid = subscription.sid.clone();
-                if gena::send_notify(&subscription, &body, Duration::from_secs(5)).await {
+            let subscriptions = self.gena.list(service);
+            // Paralelno: mrtva pretplata sa 5 s timeoutom inace blokira sve ostale
+            // i citav rescan (TV-i cekaju event).
+            let mut set = tokio::task::JoinSet::new();
+            for subscription in subscriptions {
+                let body = body.clone();
+                set.spawn(async move {
+                    let ok = gena::send_notify(&subscription, &body, Duration::from_secs(5)).await;
+                    (subscription.sid, ok)
+                });
+            }
+            while let Some(rezultat) = set.join_next().await {
+                let Ok((sid, ok)) = rezultat else { continue };
+                if ok {
                     self.gena.bump_seq(&sid);
                     delivered += 1;
                 } else {
@@ -428,6 +581,27 @@ pub fn enrich_posters(state: &AppState, batch: usize, mark_missing: bool, max_ba
         }
         Err(error) => {
             warn!(%error, "prolaz postera nije uspio");
+            0
+        }
+    }
+}
+
+/// Sličice epizoda (kadar po epizodi) — isti obrazac kao `enrich_posters`.
+pub fn enrich_stills(state: &AppState, batch: usize, max_batches: usize) -> usize {
+    match rustiio_library::metadata::stills_until_done(&state.store, &state.enricher, batch, max_batches) {
+        Ok(summary) => {
+            if summary.processed > 0 {
+                info!(
+                    processed = summary.processed,
+                    found = summary.found,
+                    missing = summary.missing,
+                    "prolaz slicica gotov"
+                );
+            }
+            summary.processed
+        }
+        Err(error) => {
+            warn!(%error, "prolaz slicica nije uspio");
             0
         }
     }

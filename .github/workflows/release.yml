@@ -34,6 +34,9 @@ jobs:
             ffmpeg_url: https://johnvansickle.com/ffmpeg/releases/ffmpeg-release-amd64-static.tar.xz
             # Isti tar sadrži i ffprobe (i ffmpeg); ffprobe_url NIJE smio ostati prazan.
             ffprobe_url: https://johnvansickle.com/ffmpeg/releases/ffmpeg-release-amd64-static.tar.xz
+          # Windows build: pre nego sto se ovo izdanje objavi, odraditi TODO u
+          # apps/rustiio/src/cmd/service/windows.rs (Windows SCM dispatcher:
+          # StartServiceCtrlDispatcherW + ServiceMain), inace `sc start` puca 1053.
           - os: windows-latest
             target: x86_64-pc-windows-msvc
             ffmpeg_url: https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip

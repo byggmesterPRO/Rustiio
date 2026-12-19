@@ -24,16 +24,25 @@ pub struct StoreArt {
     /// Potreban samo za izmišljene čvorove (serija/sezona): oni nemaju svoj red u
     /// bazi, pa poster uzimaju od epizoda ispod sebe.
     catalog: Option<Arc<RwLock<Catalog>>>,
+    /// URL-ovi za DIDL (`albumArtURI`) nose `&size=tn` — televizori traže pravu
+    /// JPEG_TN sličicu (160×160), a ne poster od 500×750 deklariran kao thumbnail.
+    thumb: bool,
 }
 
 impl StoreArt {
     pub fn new(store: Arc<Store>, base_url: Arc<String>) -> Self {
-        Self { store, base_url, catalog: None, art_dir: None }
+        Self { store, base_url, catalog: None, art_dir: None, thumb: false }
     }
 
     /// Daj mapu keša slika — bez nje URL nema verziju (preglednik kešira zauvijek).
     pub fn with_art_dir(mut self, art_dir: PathBuf) -> Self {
         self.art_dir = Some(art_dir);
+        self
+    }
+
+    /// URL-ovi za televizor: uz svaki ide `&size=tn` (prava sličica, `JPEG_TN`).
+    pub fn with_thumbnail(mut self) -> Self {
+        self.thumb = true;
         self
     }
 
@@ -76,7 +85,18 @@ impl StoreArt {
     }
 
     fn has_art(&self, id: i64) -> bool {
-        matches!(items::poster_of(&self.store, id), Ok(Some((file, _))) if !file.is_empty())
+        let Ok(Some((file, _))) = items::poster_of(&self.store, id) else {
+            return false;
+        };
+        if file.is_empty() {
+            return false;
+        }
+        // Baza moze reci "ima poster" i kad je keširana slika obrisana — tada
+        // `albumArtURI` salje TV na 404. Provjeri i datoteku kad znamo mapu keša.
+        if let Some(dir) = &self.art_dir {
+            return poster_file_name(&file).map(|name| dir.join(name).is_file()).unwrap_or(false);
+        }
+        true
     }
 }
 
@@ -110,13 +130,25 @@ impl ArtLookup for StoreArt {
 }
 
 impl StoreArt {
+    /// Apsolutni URL — `albumArtURI` **mora** biti puna adresa, inače Samsung
+    /// relativnu putanju ne zna razriješiti i na pločici ostane generička ikona.
+    fn abs(&self, path: &str) -> String {
+        format!("{}{path}", self.base_url)
+    }
+
+    /// Dodatak za sličicu (`&size=tn`) kad URL ide televizoru.
+    fn velicina(&self, url: String) -> String {
+        if self.thumb && !url.ends_with(".png") { format!("{url}&size=tn") } else { url }
+    }
+
     /// URL slike s verzijom (`?v=<vrijeme><velicina>`), da svaka promjena postera
     /// dobije novi URL i preglednik/televizor ne prikazuju staru sliku.
     fn url_for(&self, id: i64) -> String {
-        match self.version(id) {
+        let url = match self.version(id) {
             Some(verzija) => format!("{}/art/{id}?v={verzija}", self.base_url),
-            None => format!("{}/art/{id}", self.base_url),
-        }
+            None => format!("{}/art/{id}?v=0", self.base_url),
+        };
+        self.velicina(url)
     }
 
     /// Verzija slike: vrijeme promjene i veličina datoteke u kešu.
@@ -182,7 +214,7 @@ impl StoreArt {
                     .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
                     .map(|d| d.as_secs())
                     .unwrap_or(0);
-                return Some(format!("/folderart/{}?v={v}", node.id));
+                return Some(self.velicina(self.abs(&format!("/folderart/{}?v={v}", node.id))));
             }
         }
         None
@@ -196,10 +228,10 @@ impl StoreArt {
         let naziv =
             node.path.file_name().map(|s| s.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
         if naziv.contains("film") || naziv.contains("movie") {
-            return Some("/folder-movies.png".to_string());
+            return Some(self.abs("/folder-movies.png"));
         }
         if naziv.contains("serij") || naziv.contains("tv") || naziv.contains("show") {
-            return Some("/folder-tv.png".to_string());
+            return Some(self.abs("/folder-tv.png"));
         }
         None
     }
@@ -279,8 +311,26 @@ impl StoreArt {
         match posteri.len() {
             0 => None,
             1 => Some(self.url_for(posteri[0])),
-            _ => Some(format!("/collage/{}", node.id)),
+            _ => {
+                // Verzija: najnovija izmijenjena poster datoteka — kad se pojavi novi
+                // poster, kolaz dobije novi URL i TV ga ponovno dohvati.
+                let verzija = self.najnovija_verzija(&posteri).unwrap_or(0);
+                Some(self.velicina(self.abs(&format!("/collage/{}?v={verzija}", node.id))))
+            }
         }
+    }
+
+    /// Vrijeme zadnje promjene među posterima (za `?v=` u URL-u kolaza).
+    fn najnovija_verzija(&self, posteri: &[i64]) -> Option<u64> {
+        let dir = self.art_dir.as_ref()?;
+        posteri
+            .iter()
+            .filter_map(|id| items::poster_of(&self.store, *id).ok().flatten())
+            .filter_map(|(file, _)| poster_file_name(&file))
+            .filter_map(|ime| std::fs::metadata(dir.join(ime)).and_then(|meta| meta.modified()).ok())
+            .filter_map(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
+            .map(|since| since.as_secs())
+            .max()
     }
 
     /// Gdje stoji (predmemorirani) kolaz za pojedinu mapu.
@@ -291,6 +341,36 @@ impl StoreArt {
             .collect();
         Some(self.art_dir.as_ref()?.join(format!("kolaz-{sigurno}.jpg")))
     }
+}
+
+/// Napravi pravu `JPEG_TN` sličicu (kvadrat, `size`×`size`) iz postera ili kolaža.
+///
+/// Televizori traže malu sličicu za pločicu u mreži; poster od 500×750 deklariran
+/// kao `JPEG_TN` Samsung ignoriše i pločica ostane prazna.
+pub fn napravi_slicicu(izvor: &Path, izlaz: &Path, size: u32) -> Option<()> {
+    use image::imageops::FilterType;
+    let slika = image::open(izvor).ok()?;
+    let slika = slika.resize_to_fill(size, size, FilterType::Lanczos3).to_rgb8();
+    if let Some(roditelj) = izlaz.parent() {
+        let _ = std::fs::create_dir_all(roditelj);
+    }
+    slika.save(izlaz).ok()
+}
+
+/// Slika epizode (`42-still.jpg`) za `GET /still/{id}`; `None` ako je nema.
+pub fn serve_still(store: &Store, art_dir: &Path, item_id: i64) -> Option<(PathBuf, &'static str)> {
+    let file = items::still_of(store, item_id).ok().flatten()?;
+    let name = poster_file_name(&file)?;
+    let path = art_dir.join(name);
+    path.is_file().then(|| (path, content_type(&file)))
+}
+
+/// URL slike epizode za JSON projekciju (samo ako je stvarno u kesu).
+pub fn still_url(store: &Store, art_dir: &Path, item_id: i64) -> Option<String> {
+    let (path, _) = serve_still(store, art_dir, item_id)?;
+    let meta = std::fs::metadata(path).ok()?;
+    let v = meta.modified().ok()?.duration_since(std::time::UNIX_EPOCH).ok()?.as_secs();
+    Some(format!("/still/{item_id}?v={v}"))
 }
 
 /// Imena datoteka koje Rustiio prihvaca kao sliku mape.

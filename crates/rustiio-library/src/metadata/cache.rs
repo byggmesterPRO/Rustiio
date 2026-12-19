@@ -43,6 +43,38 @@ pub fn remove(dir: &Path, item_id: i64) -> std::io::Result<()> {
     Ok(())
 }
 
+/// Putanja sličice epizode — **drugo ime** od postera (`42-still.jpg`), jer
+/// epizoda ima oboje: plakat serijala i kadar iz epizode.
+pub fn still_path(dir: &Path, item_id: i64, extension: &str) -> PathBuf {
+    dir.join(format!("{item_id}-still.{extension}"))
+}
+
+/// Postoji li već sličica za tu epizodu.
+pub fn existing_still(dir: &Path, item_id: i64) -> Option<PathBuf> {
+    EXTENSIONS.iter().map(|extension| still_path(dir, item_id, extension)).find(|path| path.is_file())
+}
+
+/// Upiši sličicu (privremena datoteka pa `rename`).
+pub fn store_still(dir: &Path, item_id: i64, extension: &str, bytes: &[u8]) -> std::io::Result<PathBuf> {
+    fs::create_dir_all(dir)?;
+    let target = still_path(dir, item_id, extension);
+    let temporary = dir.join(format!("{item_id}-still.{extension}.tmp"));
+    fs::write(&temporary, bytes)?;
+    fs::rename(&temporary, &target)?;
+    Ok(target)
+}
+
+/// Obriši keširanu sličicu epizode.
+pub fn remove_still(dir: &Path, item_id: i64) -> std::io::Result<()> {
+    for extension in EXTENSIONS {
+        let path = still_path(dir, item_id, extension);
+        if path.is_file() {
+            fs::remove_file(path)?;
+        }
+    }
+    Ok(())
+}
+
 /// Veličina keša u bajtovima (za `/api/status`).
 pub fn size_on_disk(dir: &Path) -> u64 {
     let Ok(entries) = fs::read_dir(dir) else { return 0 };

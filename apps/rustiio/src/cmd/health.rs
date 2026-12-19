@@ -3,36 +3,53 @@
 //! Namjerno bez HTTP klijenta u ovisnostima: jedan `GET /healthz` preko golog
 //! TCP-a je sve sto treba, a izlazni kod je jedino sto skripte gledaju.
 
+use std::path::PathBuf;
 use std::time::Duration;
 
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 
+use std::path::Path;
+
 use crate::cli::HealthArgs;
 
-pub async fn execute(args: HealthArgs) -> anyhow::Result<()> {
-    let (host, port, path) = parse_url(&args.url).ok_or_else(|| {
-        anyhow::anyhow!("ne mogu parsirati URL: {} (ocekujem http://host:port/put)", args.url)
-    })?;
+/// Default URL iz `--url`; ako korisnik nije zadao svoj, port se cita iz configa.
+fn effective_url(args: &HealthArgs, config_path: &Path) -> String {
+    const DEFAULT: &str = "http://127.0.0.1:8200/healthz";
+    if args.url != DEFAULT {
+        return args.url.clone();
+    }
+    if let Ok(config) = rustiio_core::config::Config::load(config_path)
+        && config.server.http_port != 8200
+    {
+        return format!("http://127.0.0.1:{}/healthz", config.server.http_port);
+    }
+    DEFAULT.to_string()
+}
+
+pub async fn execute(config_path: PathBuf, args: HealthArgs) -> anyhow::Result<()> {
+    let url = effective_url(&args, &config_path);
+    let (host, port, path) = parse_url(&url)
+        .ok_or_else(|| anyhow::anyhow!("ne mogu parsirati URL: {url} (ocekujem http://host:port/put)"))?;
 
     let timeout = Duration::from_secs(args.timeout.max(1));
     match tokio::time::timeout(timeout, probe(&host, port, &path)).await {
         Ok(Ok(200)) => {
             if !args.quiet {
-                println!("ok — {} vraca 200", args.url);
+                println!("ok — {url} vraca 200");
             }
             Ok(())
         }
         Ok(Ok(status)) => {
-            eprintln!("greska — {} vraca {status}", args.url);
+            eprintln!("greska — {url} vraca {status}");
             std::process::exit(1);
         }
         Ok(Err(err)) => {
-            eprintln!("greska — {} nedostupan ({err})", args.url);
+            eprintln!("greska — {url} nedostupan ({err})");
             std::process::exit(1);
         }
         Err(_) => {
-            eprintln!("greska — {} nije odgovorio u {timeout:?}", args.url);
+            eprintln!("greska — {url} nije odgovorio u {timeout:?}");
             std::process::exit(1);
         }
     }
@@ -65,9 +82,20 @@ fn parse_url(url: &str) -> Option<(String, u16, String)> {
         Some((authority, tail)) => (authority, format!("/{tail}")),
         None => (rest, "/healthz".to_string()),
     };
-    let (host, port) = match authority.rsplit_once(':') {
-        Some((host, port)) => (host.to_string(), port.parse().ok()?),
-        None => (authority.to_string(), 80),
+    // IPv6 adrese su u zagradama: `[::1]:8200` ili `[::1]`.
+    let (host, port) = if let Some(rest) = authority.strip_prefix('[') {
+        let (host, tail) = rest.split_once(']')?;
+        let port = match tail.strip_prefix(':') {
+            Some(port) => port.parse::<u16>().ok()?,
+            None if tail.is_empty() => 80,
+            None => return None,
+        };
+        (host.to_string(), port)
+    } else {
+        match authority.rsplit_once(':') {
+            Some((host, port)) => (host.to_string(), port.parse().ok()?),
+            None => (authority.to_string(), 80),
+        }
     };
     if host.is_empty() {
         return None;
@@ -95,5 +123,14 @@ mod tests {
         );
         assert_eq!(parse_url("https://x/healthz"), None);
         assert_eq!(parse_url("http://:8200/healthz"), None);
+    }
+
+    #[test]
+    fn parses_ipv6_authority() {
+        assert_eq!(
+            parse_url("http://[::1]:8200/healthz"),
+            Some(("::1".to_string(), 8200, "/healthz".to_string()))
+        );
+        assert_eq!(parse_url("http://[fe80::1]"), Some(("fe80::1".to_string(), 80, "/healthz".to_string())));
     }
 }

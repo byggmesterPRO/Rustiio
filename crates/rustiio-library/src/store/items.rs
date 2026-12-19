@@ -182,6 +182,39 @@ pub fn sync(store: &Store, root_id: i64, items: &[ScanItem], now: i64) -> rusqli
 
         match existing {
             Some(id) => {
+                // Redak se dira samo kad se stvarno promijenio. Auto-sken se vrti
+                // svakih 15 min: bez ove provjere svaki sken prepisuje cijelu
+                // knjiznicu (76 redaka), digne `update_id` i posalje uredjajima
+                // event "biblioteka se promijenila" — neki playeri na to prekinu
+                // reprodukciju, a baza se bez potrebe pise cijeli dan.
+                let parent_id: Option<i64> = transaction
+                    .query_row("SELECT id FROM items WHERE path = ?1", params![parent_path], |row| row.get(0))
+                    .optional()?;
+                let unchanged: Option<i64> = transaction
+                    .query_row(
+                        "SELECT id FROM items
+                         WHERE id = ?1 AND root_id = ?2 AND parent_id IS ?3 AND kind = ?4
+                           AND title = ?5 AND ext = ?6 AND size = ?7 AND mtime = ?8
+                           AND series IS ?9 AND season IS ?10 AND episode IS ?11",
+                        params![
+                            id,
+                            root_id,
+                            parent_id,
+                            item.kind,
+                            item.title,
+                            item.ext,
+                            item.size as i64,
+                            item.mtime,
+                            series,
+                            season,
+                            episode
+                        ],
+                        |row| row.get(0),
+                    )
+                    .optional()?;
+                if unchanged.is_some() {
+                    continue;
+                }
                 transaction.execute(
                     "UPDATE items SET root_id = ?2, parent_id = (SELECT id FROM items WHERE path = ?3),
                             kind = ?4, title = ?5, ext = ?6, size = ?7, mtime = ?8,
@@ -282,6 +315,14 @@ pub fn prune_roots(store: &Store, keep: &[i64]) -> rusqlite::Result<usize> {
     transaction.execute_batch("DROP TABLE _keep;")?;
     transaction.commit()?;
     Ok(removed.max(0) as usize)
+}
+
+/// Sve mape u bazi: (id, putanja).
+pub fn list_roots(store: &Store) -> rusqlite::Result<Vec<(i64, String)>> {
+    let conn = store.conn();
+    let mut statement = conn.prepare("SELECT id, path FROM roots ORDER BY id")?;
+    let rows = statement.query_map([], |row| Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?)))?;
+    rows.collect()
 }
 
 /// Svi objekti zadane vrste (za virtualne poglede i REST).
@@ -520,6 +561,87 @@ pub fn clear_video_posters(store: &Store) -> rusqlite::Result<Vec<i64>> {
 pub fn reset_missing_posters(store: &Store) -> rusqlite::Result<usize> {
     let conn = store.conn();
     conn.execute("UPDATE items SET poster_source = NULL WHERE poster_source = 'none'", [])
+}
+
+/// Upiši sličicu epizode (`42-still.jpg` u kešu). `'none'` = provjereno, nema je.
+pub fn update_still(store: &Store, item_id: i64, still: Option<&str>) -> rusqlite::Result<()> {
+    let conn = store.conn();
+    conn.execute("UPDATE items SET still = ?2 WHERE id = ?1", params![item_id, still])?;
+    Ok(())
+}
+
+/// Ime datoteke sličice u kešu (ako postoji i nije oznaka "nema je").
+pub fn still_of(store: &Store, item_id: i64) -> rusqlite::Result<Option<String>> {
+    let conn = store.conn();
+    let mut statement = conn.prepare("SELECT still FROM items WHERE id = ?1")?;
+    let mut rows = statement.query(params![item_id])?;
+    let Some(row) = rows.next()? else {
+        return Ok(None);
+    };
+    Ok(row.get::<_, Option<String>>(0)?.filter(|ime| !ime.is_empty() && ime != NONE_MARK))
+}
+
+/// Oznaka "provjereno, sličice nema" — po njoj prolaz zna da tu epizodu preskoči.
+pub const NONE_MARK: &str = "none";
+
+/// Epizoda kojoj treba sličica: id, putanja, serijal, sezona, epizoda.
+pub type StillCandidate = (i64, PathBuf, String, i64, i64);
+
+/// Epizode bez odluke o sličici (najstarije prve, kursor po `id`).
+///
+/// Samo epizode: filmovi i mape nemaju kadar, a serija bez broja sezone/epizode
+/// ne može se ni pogoditi na izvoru.
+pub fn items_needing_still(
+    store: &Store,
+    limit: usize,
+    after_id: i64,
+) -> rusqlite::Result<Vec<StillCandidate>> {
+    let conn = store.conn();
+    let mut statement = conn.prepare(
+        "SELECT id, path, series, season, episode FROM items
+         WHERE kind = 'video' AND still IS NULL
+           AND series IS NOT NULL AND series <> ''
+           AND season IS NOT NULL AND episode IS NOT NULL
+           AND id > ?2
+         ORDER BY id ASC LIMIT ?1",
+    )?;
+    let rows = statement.query_map(params![limit as i64, after_id], |row| {
+        Ok((
+            row.get::<_, i64>(0)?,
+            PathBuf::from(row.get::<_, String>(1)?),
+            row.get::<_, String>(2)?,
+            row.get::<_, i64>(3)?,
+            row.get::<_, i64>(4)?,
+        ))
+    })?;
+    rows.collect()
+}
+
+/// Koliko epizoda još čeka odluku o sličici.
+pub fn stills_pending(store: &Store) -> rusqlite::Result<i64> {
+    let conn = store.conn();
+    conn.query_row(
+        "SELECT COUNT(*) FROM items
+         WHERE kind = 'video' AND still IS NULL
+           AND series IS NOT NULL AND series <> ''
+           AND season IS NOT NULL AND episode IS NOT NULL",
+        [],
+        |row| row.get(0),
+    )
+}
+
+/// Obriši odluke o sličicama (prije ponovnog dohvaćanja) i vrati id-eve čije
+/// datoteke treba izbrisati iz keša.
+pub fn clear_stills(store: &Store) -> rusqlite::Result<Vec<i64>> {
+    let conn = store.conn();
+    let ids = {
+        let mut statement = conn
+            .prepare("SELECT id FROM items WHERE kind = 'video' AND still IS NOT NULL AND still <> 'none'")?;
+        let rows = statement.query_map([], |row| row.get::<_, i64>(0))?;
+        rows.collect::<rusqlite::Result<Vec<i64>>>()?
+    };
+    conn.execute("UPDATE items SET still = NULL WHERE kind = 'video'", [])?;
+    Ok(ids)
 }
 
 /// Koliko objekata ima poster, koliko ih ceka i koliko je probano bez uspjeha.

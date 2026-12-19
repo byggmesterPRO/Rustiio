@@ -18,10 +18,11 @@ pub async fn execute(config_path: PathBuf, args: PostersArgs) -> anyhow::Result<
     tracing::debug!(%ffmpeg, %ffprobe, "alati");
 
     let store = open_store(&config_path)?;
-    if let Ok(cleared) = rustiio_library::store::items::reset_missing_posters(&store) {
-        if args.reset && cleared > 0 {
-            println!("zaboravljeno {cleared} objekata oznacenih kao \"nema ga\"");
-        }
+    if args.reset
+        && let Ok(cleared) = rustiio_library::store::items::reset_missing_posters(&store)
+        && cleared > 0
+    {
+        println!("zaboravljeno {cleared} objekata oznacenih kao \"nema ga\"");
     }
 
     let art_dir = config_path.parent().unwrap_or_else(|| Path::new(".")).join("art");

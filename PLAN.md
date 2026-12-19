@@ -223,6 +223,7 @@ a kartica na dashboardu pokazuje `mpegts · Apple VideoToolbox · h264_videotool
 - [x] Ikone za sve platforme (`tauri icon`), `.app` + `.dmg` (provjereno: montira se, sadrži `Rustiio.app` + `Applications`)
 - [x] **ffmpeg u paketu** kao Tauri sidecar — u paketu stoji `Contents/MacOS/{ffmpeg,ffprobe}` pokraj binarnog fajla
 - [x] `rustiio service install|uninstall|status` — macOS launchd (provjereno: `state = running`, čisto skidanje), Linux systemd, Windows `sc.exe`
+- [ ] **Windows SCM dispatcher** (radi se na Windows buildu, vidi `apps/rustiio/src/cmd/service/windows.rs` TODO): `StartServiceCtrlDispatcherW` + `ServiceMain` u binariju, `sc start` inace pada sa greskom 1053
 - [x] CI za izdanja (3 platforme + statični ffmpeg/ffprobe za svaku)
 - [x] Sučelje: **isto u app i na webu** — tanke trake za pomicanje, `-webkit-` prefiks za blur, biranje mape preglednikom servera (`/api/fs/list` + `FolderPicker`), **samo video** (bez Muzike i Slika)
 - [ ] Installeri za Linux/Windows provjeriti kroz CI (`.deb`/`.rpm`/`.AppImage`, `.msi`/NSIS) — nemam ta dva sustava lokalno

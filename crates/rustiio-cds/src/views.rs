@@ -171,6 +171,12 @@ pub fn find(id: &str) -> Option<View> {
 /// Kategorije iz configa — prihvaća imena (`movies`) i ID-eve (`v:movies`),
 /// nepoznato preskaće, a prazan popis znaci „zadano“ (filmovi i serije).
 pub fn list(names: &[String]) -> Vec<View> {
+    // Potpuno prazan popis znaci „zadano“ (filmovi i serije). Ako je popis zadan
+    // ali nijedan unos nije poznat, kategorije se NE vracaju na zadanu listu —
+    // korisnik ih je pokusao ugasiti, pa typo ne smije tiho upaliti oboje.
+    if names.iter().all(|name| name.trim().is_empty()) {
+        return DEFAULT_LIST.to_vec();
+    }
     let mut izabrane: Vec<View> = Vec::new();
     for name in names {
         let kljuc = name.trim().trim_start_matches("v:").to_ascii_lowercase();
@@ -180,7 +186,7 @@ pub fn list(names: &[String]) -> Vec<View> {
             izabrane.push(*view);
         }
     }
-    if izabrane.is_empty() { DEFAULT_LIST.to_vec() } else { izabrane }
+    izabrane
 }
 
 /// Je li cvor (ili neki predak) izmisljena serija/sezona (`s:…`).

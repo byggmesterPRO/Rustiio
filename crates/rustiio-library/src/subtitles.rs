@@ -10,6 +10,7 @@
 //! `Spanish` — ne `Language 1` (kako radi Serviio) ni `und`.
 
 use serde::{Deserialize, Serialize};
+use std::hash::{Hash, Hasher};
 use std::path::{Path, PathBuf};
 
 /// Odakle titl dolazi.
@@ -479,13 +480,14 @@ pub fn extract_track(video: &Path, index: u32, ffmpeg: &str, izlaz: &Path) -> bo
     if let Some(mapa) = izlaz.parent() {
         std::fs::create_dir_all(mapa).ok();
     }
-    let ishod = std::process::Command::new(ffmpeg)
+    let mut naredba = std::process::Command::new(ffmpeg);
+    naredba
         .args(["-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-i"])
         .arg(video)
         .args(["-map", &format!("0:{index}"), "-f", "srt"])
-        .arg(izlaz)
-        .output();
-    matches!(ishod, Ok(izhod) if izhod.status.success())
+        .arg(izlaz);
+    let ishod = crate::process::izvrsi(&mut naredba, std::time::Duration::from_secs(30));
+    matches!(ishod, Some(ishod) if ishod.status.success())
         && izlaz.metadata().map(|meta| meta.len() > 0).unwrap_or(false)
 }
 
@@ -499,9 +501,15 @@ pub fn fill_languages(staze: &mut [SubtitleTrack], video: &Path, ffmpeg: &str) -
         let Source::Embedded { index } = staza.source else {
             continue;
         };
-        let uzorak_putanja = std::env::temp_dir()
-            .join("rustiio-jezik")
-            .join(format!("{}-{index}.srt", video.file_name().unwrap_or_default().to_string_lossy()));
+        // Ime kesa nosi i putanju videa: dva filma/serije sa istim imenom fajla
+        // (`S01E01.mkv` u dve serije) ne smeju da dele izvučeni uzorak.
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        video.hash(&mut hasher);
+        let otisak = hasher.finish();
+        let uzorak_putanja = std::env::temp_dir().join("rustiio-jezik").join(format!(
+            "{}-{otisak:x}-{index}.srt",
+            video.file_name().unwrap_or_default().to_string_lossy()
+        ));
         if !extract_track(video, index, ffmpeg, &uzorak_putanja) {
             continue;
         }
@@ -587,7 +595,6 @@ mod tests {
         staza.codec = "sub".to_string();
         assert!(staza.is_text(), "MicroDVD se moze prevesti u srt");
     }
-
     #[test]
     fn ugradjena_staza_dobiva_ime_za_url() {
         let staza = SubtitleTrack {

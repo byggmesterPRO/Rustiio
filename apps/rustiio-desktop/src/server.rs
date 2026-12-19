@@ -25,6 +25,10 @@ pub fn spawn(config_path: PathBuf) -> anyhow::Result<String> {
             }
         };
         runtime.block_on(async move {
+            // Desktop app: server zivi u istom procesu, pa restart iz sucelja ne
+            // sme da ugasi proces; i uzorkovanje CPU/RAM mora da radi za dashboard.
+            rustiio_server::api::settings::disable_restart();
+            rustiio_server::api::stats::start_sampler();
             let options =
                 rustiio_server::BootOptions { port: port_for(&config_path).await, ..BootOptions::default() };
             match rustiio_server::boot(config_path, options).await {

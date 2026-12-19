@@ -10,10 +10,13 @@ pub use rustiio_library::SyncSummary;
 
 /// Upiši katalog u bazu i prebaci id-eve kataloga na id-eve iz baze.
 ///
-/// Tanka ljuska nad `rustiio_library::adopt_catalog` — logika prihvata skena je
+/// Tanka ljuska nad `rustiio_library::adopt_catalog_with` — logika prihvata skena je
 /// u biblioteci (čista operacija nad `Catalog` + `Store`), server je samo zove.
-pub fn sync_catalog(store: &Store, catalog: &mut Catalog) -> SyncSummary {
-    rustiio_library::adopt_catalog(store, catalog)
+///
+/// `configured` su sve mape iz configa (i one koje ovaj sken nije dao — npr.
+/// odmontiran disk): njihovi redovi se ne brišu.
+pub fn sync_catalog(store: &Store, catalog: &mut Catalog, configured: &[std::path::PathBuf]) -> SyncSummary {
+    rustiio_library::adopt_catalog_with(store, catalog, configured)
 }
 
 /// Prefila `MediaProbe` cache iz baze — nakon restarta nema ponovnog ffprobe-a.
@@ -155,7 +158,7 @@ mod tests {
         let dir = temp_dir("probe");
         let store = Store::open_memory().expect("baza");
         let mut catalog = catalog_for(&dir);
-        sync_catalog(&store, &mut catalog);
+        sync_catalog(&store, &mut catalog, std::slice::from_ref(&dir));
 
         let film = catalog
             .of_kinds(&[NodeKind::Video])

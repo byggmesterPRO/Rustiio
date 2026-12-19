@@ -93,6 +93,9 @@ pub async fn start(cfg: SsdpConfig) -> anyhow::Result<SsdpHandle> {
     socket.set_reuse_port(true)?;
     socket.bind(&bind.into())?;
     socket.join_multicast_v4(&Ipv4Addr::from(MULTICAST_ADDR), &cfg.interface)?;
+    // Bez ovoga na vise mreza (Docker most, VPN) NOTIFY izlazi kroz default rutu,
+    // a ne kroz interfejs na kojem je grupa joinovana, pa TV-i ne vide server.
+    socket.set_multicast_if_v4(&cfg.interface)?;
     socket.set_multicast_ttl_v4(4)?;
     socket.set_multicast_loop_v4(true)?;
     socket.set_nonblocking(true)?;

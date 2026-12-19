@@ -120,8 +120,9 @@ pub fn continue_watching(
             item_id: item.id,
             position_ms: row.get(ItemRow::COLUMN_COUNT)?,
             duration_ms: row.get(ItemRow::COLUMN_COUNT + 1)?,
-            played: row.get::<_, i64>(11)? != 0,
-            updated_at: row.get(12)?,
+            // Kolone iza `ItemRow::COLUMNS` su: position_ms, duration_ms, played, updated_at.
+            played: row.get::<_, i64>(ItemRow::COLUMN_COUNT + 2)? != 0,
+            updated_at: row.get(ItemRow::COLUMN_COUNT + 3)?,
         };
         Ok((item, position))
     })?;
@@ -216,5 +217,20 @@ mod tests {
         set(&store, "tv-samsung", id, 300_000, Some(7_200_000), Store::now()).unwrap();
         clear(&store, "tv-samsung", id).unwrap();
         assert!(get(&store, "tv-samsung", id).unwrap().is_none());
+    }
+
+    #[test]
+    fn continue_watching_works_without_duration_and_reads_right_columns() {
+        // `duration_ms` je nullable: stari upit je citao `played` i `updated_at` sa
+        // pogresnih indeksa (i padao kad je duration NULL).
+        let (store, id) = store_with_film();
+        let now = Store::now();
+        set(&store, "tv-samsung", id, 120_000, None, now).expect("zapis");
+        let rows = continue_watching(&store, "tv-samsung", 10).expect("bez duration ne smije puknuti");
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].1.position_ms, 120_000);
+        assert_eq!(rows[0].1.duration_ms, None);
+        assert!(!rows[0].1.played);
+        assert_eq!(rows[0].1.updated_at, now, "updated_at, ne duration_ms");
     }
 }

@@ -8,12 +8,18 @@
 //! Veza se samo prekopava (`copy_bidirectional`) — sadržaj se ne dira, pa DLNA
 //! put ostaje isti kao da server sluša direktno.
 
+use std::time::Duration;
+
 use tokio::net::{TcpListener, TcpStream};
 
 /// Prvi bajt TLS `ClientHello`-a.
 const TLS_HANDSHAKE: u8 = 0x16;
 /// Koliko zaglavlja pogledamo radi preusmjeravanja preglednika.
 const ZAGLAVLJA: usize = 2048;
+/// Koliko cekamo prvi bajt — prazna veza ne sme da drzi task i fd zauvek.
+const PRVI_BAJT: Duration = Duration::from_secs(15);
+/// Koliko cekamo zaglavlja posle prvog bajta.
+const ZAGLAVLJA_CEKANJE: Duration = Duration::from_secs(5);
 
 /// Slušaj na `bind:javni`, pa prekopaj na `127.0.0.1:<http>` ili `<https>`.
 pub async fn slusaj(bind: &str, javni: u16, http: u16, https: u16) -> anyhow::Result<()> {
@@ -22,17 +28,18 @@ pub async fn slusaj(bind: &str, javni: u16, http: u16, https: u16) -> anyhow::Re
     loop {
         let (mut klijent, _) = listener.accept().await?;
         tokio::spawn(async move {
+            let _ = klijent.set_nodelay(true);
             let mut prvi = [0u8; 1];
-            match klijent.peek(&mut prvi).await {
-                Ok(0) | Err(_) => return,
-                Ok(_) => {}
+            match tokio::time::timeout(PRVI_BAJT, klijent.peek(&mut prvi)).await {
+                Ok(Ok(0)) | Ok(Err(_)) | Err(_) => return,
+                Ok(Ok(_)) => {}
             }
             let tls = prvi[0] == TLS_HANDSHAKE;
             if !tls {
                 let mut buf = vec![0u8; ZAGLAVLJA];
-                if let Ok(n) = klijent.peek(&mut buf).await {
+                if let Ok(Ok(n)) = tokio::time::timeout(ZAGLAVLJA_CEKANJE, klijent.peek(&mut buf)).await {
                     let head = String::from_utf8_lossy(&buf[..n]).to_ascii_lowercase();
-                    // Preglednik traži HTML i ne dolazi iz DLNA puta.
+                    // Preglednik trazi HTML i ne dolazi iz DLNA puta.
                     if head.contains("accept: text/html") && !head.contains("dlna") {
                         if let Some(host) = host_zaglavlja(&head) {
                             preusmjeri(&mut klijent, &host).await;

@@ -3,7 +3,7 @@
 //! Nalazi se u biblioteci (ne u serveru) jer je čista operacija nad `Catalog` + `Store`:
 //! skener proizvede stablo, baza mu dodijeli id-eve, i to je sve.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 
 use tracing::{info, warn};
@@ -27,6 +27,16 @@ pub struct SyncSummary {
 ///
 /// Idempotentno: drugi poziv nad istim sadržajem ne mijenja id-eve.
 pub fn adopt_catalog(store: &Store, catalog: &mut Catalog) -> SyncSummary {
+    adopt_catalog_with(store, catalog, &[])
+}
+
+/// Kao [`adopt_catalog`], ali uz spisak **svih konfigurisanih** root mapa.
+///
+/// Mapa koja je u configu ali ovaj sken nije prošao (odmontiran disk, nečitljiva
+/// mapa, `SQLITE_BUSY` pri upisu) se **ne briše** iz baze — inače bi privremeno
+/// odmontiran disk obrisao id-eve, pozicije gledanja i pamćenje TV-a. Brišu se
+/// samo mape kojih više nema u konfiguraciji.
+pub fn adopt_catalog_with(store: &Store, catalog: &mut Catalog, configured_roots: &[PathBuf]) -> SyncSummary {
     let mut summary = SyncSummary::default();
     let now = Store::now();
     let mut synced_roots: Vec<i64> = Vec::new();
@@ -62,6 +72,21 @@ pub fn adopt_catalog(store: &Store, catalog: &mut Catalog) -> SyncSummary {
 
     // Mape kojih više nema u configu (ugašena Muzika, stare putanje) — inače
     // njihovi redovi ostaju u bazi i pretraga vraća duhove.
+    //
+    // Ali mapa koja je u configu, a ovaj sken je nije dao (nedostupna mapa, pao
+    // upis): zadrži njen root i sve redove, da id-evi i pozicije prežive.
+    let configured: HashSet<String> =
+        configured_roots.iter().map(|path| path.to_string_lossy().to_string()).collect();
+    if !configured.is_empty()
+        && let Ok(stored) = items::list_roots(store)
+    {
+        for (id, path) in stored {
+            if !synced_roots.contains(&id) && configured.contains(&path) {
+                warn!(root = %path, "mapa u configu nije uspjela u ovom skenu — zadrzavam njene redove");
+                synced_roots.push(id);
+            }
+        }
+    }
     match items::prune_roots(store, &synced_roots) {
         Ok(removed) if removed > 0 => {
             info!(removed, "ostaci mapa kojih nema u configu obrisani");
@@ -240,5 +265,40 @@ mod tests {
         );
         assert_eq!(super::items::series_list(&store).unwrap(), vec![("Zlo".to_string(), 1)]);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn configured_root_missing_from_scan_keeps_its_rows() {
+        // Odmontiran disk: sken ne vidi root, ali root je u configu — id-evi i pozicije moraju preživeti.
+        let dir = temp_dir("keep");
+        let store = Store::open_memory().expect("baza");
+        let mut catalog = catalog_for(&dir);
+        adopt_catalog_with(&store, &mut catalog, std::slice::from_ref(&dir));
+        let film_path = dir.join("Test Film (2026).mkv");
+        let film_id = store.item_id(&film_path).unwrap().expect("id");
+        crate::store::play_state::set(&store, "tv", film_id, 60_000, Some(100_000), Store::now()).unwrap();
+        let before = store.item_count().unwrap();
+
+        // Sken bez te mape (kao da je disk odmontiran), ali mapa je i dalje u configu.
+        let mut prazan = Catalog::default();
+        let summary = adopt_catalog_with(&store, &mut prazan, std::slice::from_ref(&dir));
+        assert_eq!(summary.removed, 0);
+        assert_eq!(store.item_count().unwrap(), before, "redovi mape u configu ostaju");
+        assert_eq!(store.item_id(&film_path).unwrap(), Some(film_id));
+        assert_eq!(
+            crate::store::play_state::get(&store, "tv", film_id).unwrap().unwrap().position_ms,
+            60_000
+        );
+
+        // Ista mapa izbacena iz configa (u configu je samo druga mapa) — tada se brise.
+        let drugi = temp_dir("keep-drugi");
+        let configured = vec![drugi.clone()];
+        let mut novi = catalog_for(&drugi);
+        let summary = adopt_catalog_with(&store, &mut novi, &configured);
+        assert!(summary.removed > 0, "stara mapa van configa se brise: {summary:?}");
+        assert_eq!(store.item_id(&film_path).unwrap(), None);
+
+        let _ = std::fs::remove_dir_all(&dir);
+        let _ = std::fs::remove_dir_all(&drugi);
     }
 }

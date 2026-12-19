@@ -8,7 +8,7 @@
 //! Sektori: traženje alata, popis hardvera (CPU/GPU), mjerenje enkodera, preporuka.
 
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Command;
 
 use serde::{Deserialize, Serialize};
 
@@ -155,18 +155,17 @@ pub fn tool_candidates(name: &str, configured: &str) -> Vec<ToolCandidate> {
 }
 
 fn probe_binary(path: &Path) -> bool {
-    Command::new(path)
-        .arg("-version")
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status()
-        .map(|status| status.success())
+    let mut naredba = Command::new(path);
+    naredba.arg("-version");
+    rustiio_core::process::izvrsi(&mut naredba, std::time::Duration::from_secs(5))
+        .map(|output| output.status.success())
         .unwrap_or(false)
 }
 
 fn binary_version(path: &Path) -> Option<String> {
-    let output = Command::new(path).arg("-version").stdin(Stdio::null()).output().ok()?;
+    let mut naredba = Command::new(path);
+    naredba.arg("-version");
+    let output = rustiio_core::process::izvrsi(&mut naredba, std::time::Duration::from_secs(5))?;
     let text = String::from_utf8_lossy(&output.stdout);
     text.lines().next().map(|line| line.trim().to_string())
 }
@@ -183,25 +182,54 @@ pub fn cpu_info() -> CpuInfo {
         })
         .or_else(|| {
             // macOS: brand string preko sysctl-a.
-            Command::new("sysctl")
-                .args(["-n", "machdep.cpu.brand_string"])
-                .output()
-                .ok()
+            let mut naredba = Command::new("sysctl");
+            naredba.args(["-n", "machdep.cpu.brand_string"]);
+            rustiio_core::process::izvrsi(&mut naredba, std::time::Duration::from_secs(5))
                 .map(|out| String::from_utf8_lossy(&out.stdout).trim().to_string())
                 .filter(|value| !value.is_empty())
         })
         .unwrap_or_else(|| "nepoznat procesor".to_string());
-    CpuInfo { model, cores: threads, threads }
+    let cores = physical_cores(threads);
+    CpuInfo { model, cores, threads }
+}
+
+/// Fizicke jezgre (bez SMT-a) gdje se to moze procitati; inace isto kao niti.
+fn physical_cores(threads: usize) -> usize {
+    if let Ok(text) = std::fs::read_to_string("/proc/cpuinfo") {
+        // Broj soketa x `cpu cores`; jednostavnije: unikatni (physical id, core id).
+        let mut seen: std::collections::HashSet<(String, String)> = std::collections::HashSet::new();
+        let mut phys = String::new();
+        for line in text.lines() {
+            if let Some(value) = line.strip_prefix("physical id") {
+                phys = value.split(':').nth(1).unwrap_or("0").trim().to_string();
+            } else if let Some(value) = line.strip_prefix("core id") {
+                let core = value.split(':').nth(1).unwrap_or("0").trim().to_string();
+                seen.insert((phys.clone(), core));
+            }
+        }
+        if !seen.is_empty() {
+            return seen.len();
+        }
+    }
+    if cfg!(target_os = "macos") {
+        let mut naredba = Command::new("sysctl");
+        naredba.args(["-n", "hw.physicalcpu"]);
+        if let Some(out) = rustiio_core::process::izvrsi(&mut naredba, std::time::Duration::from_secs(5))
+            && let Ok(cores) = String::from_utf8_lossy(&out.stdout).trim().parse::<usize>()
+            && cores > 0
+        {
+            return cores;
+        }
+    }
+    threads
 }
 
 /// Grafičke kartice koje se mogu iskoristiti (NVIDIA upit, VAAPI čvorovi, Apple SoC).
 pub fn gpu_info(ffmpeg_path: &str) -> Vec<GpuInfo> {
     let mut out = Vec::new();
-    if let Ok(output) = Command::new("nvidia-smi")
-        .args(["--query-gpu=name,memory.total", "--format=csv,noheader"])
-        .stdin(Stdio::null())
-        .output()
-    {
+    let mut naredba = Command::new("nvidia-smi");
+    naredba.args(["--query-gpu=name,memory.total", "--format=csv,noheader"]);
+    if let Some(output) = rustiio_core::process::izvrsi(&mut naredba, std::time::Duration::from_secs(5)) {
         if output.status.success() {
             for line in String::from_utf8_lossy(&output.stdout).lines() {
                 let mut dijelovi = line.split(',').map(|value| value.trim());
@@ -251,9 +279,11 @@ pub fn gpu_info(ffmpeg_path: &str) -> Vec<GpuInfo> {
 
 /// Popis enkodera iz `ffmpeg -encoders` + ima li `subtitles` filter.
 pub fn encoder_list(ffmpeg_path: &str) -> (bool, Vec<String>) {
-    let output = Command::new(ffmpeg_path).args(["-hide_banner", "-encoders"]).stdin(Stdio::null()).output();
+    let mut naredba = Command::new(ffmpeg_path);
+    naredba.args(["-hide_banner", "-encoders"]);
+    let output = rustiio_core::process::izvrsi(&mut naredba, std::time::Duration::from_secs(10));
     let mut present = Vec::new();
-    if let Ok(output) = output {
+    if let Some(output) = output {
         for line in String::from_utf8_lossy(&output.stdout).lines() {
             for kandidat in KANDIDATI {
                 if line.split_whitespace().any(|token| token == kandidat)
@@ -281,12 +311,9 @@ pub const KANDIDATI: [&str; 9] = [
 ];
 
 fn has_subtitles_filter(ffmpeg_path: &str) -> bool {
-    Command::new(ffmpeg_path)
-        .args(["-hide_banner", "-filters"])
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .output()
+    let mut naredba = Command::new(ffmpeg_path);
+    naredba.args(["-hide_banner", "-filters"]);
+    rustiio_core::process::izvrsi(&mut naredba, std::time::Duration::from_secs(10))
         .map(|output| {
             String::from_utf8_lossy(&output.stdout)
                 .lines()
@@ -331,8 +358,10 @@ pub fn probe_encoder(ffmpeg_path: &str, encoder: &str, hw: HwAccel) -> EncoderPr
     ]);
 
     let pocetak = std::time::Instant::now();
-    match Command::new(ffmpeg_path).args(&args).stdin(Stdio::null()).output() {
-        Ok(output) if output.status.success() => {
+    let mut naredba = Command::new(ffmpeg_path);
+    naredba.args(&args);
+    match rustiio_core::process::izvrsi(&mut naredba, std::time::Duration::from_secs(30)) {
+        Some(output) if output.status.success() => {
             // Mjeri se **stvarno trajanje** posla (2 s izvora = 60 sličica), a ne
             // ffmpegov `fps=` iz napretka — on na brzim enkoderima ispiše 0 ili
             // preskoči liniju, pa je NVENC izgledao sporiji od procesora.
@@ -350,7 +379,7 @@ pub fn probe_encoder(ffmpeg_path: &str, encoder: &str, hw: HwAccel) -> EncoderPr
                 note: format!("{fps:.0} sličica/s (720p, izmjereno)"),
             }
         }
-        Ok(output) => {
+        Some(output) => {
             let stderr = String::from_utf8_lossy(&output.stderr);
             let first = stderr.lines().find(|line| !line.trim().is_empty()).unwrap_or("ne radi");
             EncoderProbe {
@@ -361,12 +390,12 @@ pub fn probe_encoder(ffmpeg_path: &str, encoder: &str, hw: HwAccel) -> EncoderPr
                 note: first.trim().chars().take(140).collect(),
             }
         }
-        Err(error) => EncoderProbe {
+        None => EncoderProbe {
             encoder: encoder.to_string(),
             hw,
             works: false,
             fps: None,
-            note: error.to_string(),
+            note: "ffmpeg nije zavrsio u roku ili se ne moze pokrenuti".to_string(),
         },
     }
 }

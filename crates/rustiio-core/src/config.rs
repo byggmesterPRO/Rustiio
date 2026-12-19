@@ -79,10 +79,33 @@ impl Config {
     }
 
     pub fn save(&self, path: &Path) -> anyhow::Result<()> {
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static NEXT: AtomicU64 = AtomicU64::new(1);
         if let Some(dir) = path.parent() {
             std::fs::create_dir_all(dir)?;
         }
-        std::fs::write(path, toml::to_string_pretty(self)?)?;
+        let text = toml::to_string_pretty(self)?;
+        // Temp fajl u istoj mapi pa `rename`: prekid usred upisa ne ostavlja
+        // polu-upisan `config.toml` (u njemu su UDN i mape).
+        let tmp = path.with_extension(format!(
+            "toml.tmp-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        ));
+        std::fs::write(&tmp, text)?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o600));
+        }
+        if std::fs::rename(&tmp, path).is_err() {
+            // Windows ne dozvoljava rename preko postojeceg fajla.
+            let _ = std::fs::remove_file(path);
+            if let Err(again) = std::fs::rename(&tmp, path) {
+                let _ = std::fs::remove_file(&tmp);
+                return Err(again.into());
+            }
+        }
         Ok(())
     }
 
@@ -235,8 +258,6 @@ pub struct TranscodeSection {
     /// auto | none | nvenc | vaapi | qsv | videotoolbox | amf
     pub hw_accel: String,
     pub max_concurrent: u32,
-    /// Koliko sekundi unaprijed ffmpeg smije ici prije gledatelja (buffering).
-    pub buffer_secs: u32,
     /// Ocituj trajanje preko ffprobe (potrebno za `TimeSeekRange`).
     pub probe_duration: bool,
     /// Konkretan enkoder (`h264_nvenc`, `libx264`, ...); prazno = najbolji dostupni.
@@ -277,7 +298,6 @@ impl Default for TranscodeSection {
             ffprobe_path: "ffprobe".to_string(),
             hw_accel: "auto".to_string(),
             max_concurrent: 2,
-            buffer_secs: 30,
             probe_duration: true,
             encoder: String::new(),
             mode: default_mode(),

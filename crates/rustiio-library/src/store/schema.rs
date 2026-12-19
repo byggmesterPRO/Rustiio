@@ -7,7 +7,17 @@
 use rusqlite::Connection;
 
 /// Verzija sheme; raste sa svakom izmjenom tablica (`PRAGMA user_version`).
-pub const VERSION: i32 = 7;
+pub const VERSION: i32 = 8;
+
+/// v7 → v8: sličica epizode (`still`), odvojeno od postera serijala.
+///
+/// `poster` nosi **plakat serijala** (isti za sve epizode, po njemu serija i
+/// sezona dobivaju sliku), a `still` sličicu same epizode — tako TV u popisu
+/// epizoda vidi kadar, a kartica serije i dalje plakat. `'none'` znači
+/// "provjereno, sličice nema" (prolaz je preskače).
+const MIGRATION_V8: &str = r#"
+ALTER TABLE items ADD COLUMN still TEXT;
+"#;
 
 /// v6 → v7: staze titlova iz kontejnera (`[{index, codec, language, label, forced…}]`).
 /// `NULL` znaci "nije probano", `[]` znaci "probano, titlova nema" — po tome dopuna
@@ -160,35 +170,45 @@ pub fn migrate(conn: &Connection) -> rusqlite::Result<()> {
         return Ok(());
     }
 
+    // Sve migracije i `user_version` u JEDNOJ transakciji: prekid usred migracije
+    // (npr. posle `ALTER TABLE ... still`, prije upisa verzije) bi ostavio bazu koja
+    // pri sledećem dizanju ponavlja isti `ADD COLUMN` i puca sa "duplicate column".
+    let tx = conn.unchecked_transaction()?;
+
     if current < 1 {
-        conn.execute_batch(SCHEMA_V1)?;
+        tx.execute_batch(SCHEMA_V1)?;
     }
 
     // v2: poster koji je server našao/dohvatio (`art/<id>.<ext>` u config mapi).
     if current < 2 {
-        conn.execute_batch(MIGRATION_V2)?;
+        tx.execute_batch(MIGRATION_V2)?;
     }
 
     if current < 3 {
-        conn.execute_batch(MIGRATION_V3)?;
+        tx.execute_batch(MIGRATION_V3)?;
     }
 
     if current < 4 {
-        conn.execute_batch(MIGRATION_V4)?;
+        tx.execute_batch(MIGRATION_V4)?;
     }
 
     if current < 5 {
-        conn.execute_batch(MIGRATION_V5)?;
+        tx.execute_batch(MIGRATION_V5)?;
     }
 
     if current < 6 {
-        conn.execute_batch(MIGRATION_V6)?;
+        tx.execute_batch(MIGRATION_V6)?;
     }
 
     if current < 7 {
-        conn.execute_batch(MIGRATION_V7)?;
+        tx.execute_batch(MIGRATION_V7)?;
     }
 
-    conn.pragma_update(None, "user_version", VERSION)?;
+    if current < 8 {
+        tx.execute_batch(MIGRATION_V8)?;
+    }
+
+    tx.pragma_update(None, "user_version", VERSION)?;
+    tx.commit()?;
     Ok(())
 }

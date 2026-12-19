@@ -12,6 +12,8 @@ containers = ["mp4", "m4v", "mkv", "ts", "webm", "mov", "avi"]
 codecs = ["h264", "hevc", "vp8", "vp9", "av1", "mpeg2video", "mpeg4"]
 max_width = 3840
 max_height = 2160
+# ExoPlayer dekodira 10-bit HEVC/AV1 — bez ovoga svaki 10-bit film ide u transcode.
+max_bit_depth = 10
 max_bitrate_kbps = 80000
 
 [audio]

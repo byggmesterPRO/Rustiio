@@ -23,6 +23,12 @@
     status = ''
     try {
       const odgovor = await get('/api/transcode/scan')
+      // Server gresku skena vraca kao HTTP 200 sa `{greska}` poljem.
+      if (odgovor?.greska) {
+        greska = odgovor.greska
+        sken = null
+        return
+      }
       sken = odgovor.sken
       uPogonu = odgovor.u_pogonu
       if (odgovor.sken?.recommendation?.mode) nacin = odgovor.sken.recommendation.mode

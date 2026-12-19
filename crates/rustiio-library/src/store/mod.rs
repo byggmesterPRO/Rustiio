@@ -18,7 +18,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use rusqlite::Connection;
 
-pub use adopt::{SyncSummary, adopt_catalog};
+pub use adopt::{SyncSummary, adopt_catalog, adopt_catalog_with};
 pub use items::{ItemRow, ScanItem, SyncReport};
 pub use play_state::Position;
 pub use search::SearchHit;
@@ -133,12 +133,19 @@ mod tests {
 
         let id_before = store.item_id(Path::new("/media/filmovi/Test Film (2026).mkv")).unwrap().unwrap();
 
-        // Ponovni sken istih fajlova: nema novih id-eva, id ostaje isti.
+        // Ponovni sken istih fajlova: nema novih id-eva, id ostaje isti, i nista
+        // se ne broji kao promjena (auto-sken ne smije pisati bazu bez potrebe).
         let again = items::sync(&store, root_id, &scan, Store::now()).expect("drugi sken");
         assert_eq!(again.added, 0);
-        assert_eq!(again.updated, 2);
+        assert_eq!(again.updated, 0);
         let id_after = store.item_id(Path::new("/media/filmovi/Test Film (2026).mkv")).unwrap().unwrap();
         assert_eq!(id_before, id_after, "id se ne smije mijenjati pri reskenu");
+
+        // Promijenjen fajl (druga velicina) je stvarna promjena.
+        let mut changed = scan.clone();
+        changed[1].size = 2048;
+        let third = items::sync(&store, root_id, &changed, Store::now()).expect("treci sken");
+        assert_eq!(third.updated, 1);
     }
 
     #[test]

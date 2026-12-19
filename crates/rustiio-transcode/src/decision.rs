@@ -274,8 +274,8 @@ fn transcode_decision(
     let (mime, container) = output_container(profile);
 
     // Za transcode NEMA DLNA.ORG_PN — profil je taj koji garantira da stream ide.
-    // OP=00: live stream nema poznatu velicinu ni Range, pa se NE smije
-    // oglasavati byte-seek (OP=00) — Samsung takav res odbije (samo HEAD, bez GET-a).
+    // OP=10: vremenski seek (`TimeSeekRange`) je jedini koji zivi stream podrzava
+    // (nema velicinu ni byte-range); Samsung sa OP=00 ne salje GET tela.
     let mut info = ProtocolInfo::new(mime).with_op("10").with_flags(&profile.dlna.flags);
     // CI=1: sadrzaj je konverzija, ne original. Bez toga TV primijeni pravila za
     // original i stream mu „ne odgovara" (Samsung to prijavi kao gresku formata).

@@ -40,28 +40,32 @@ pub fn device_description(meta: &DeviceMeta) -> String {
     <UDN>{udn}</UDN>
     <dlna:X_DLNADOC>DMS-1.50</dlna:X_DLNADOC>
     <presentationURL>{base_url}/</presentationURL>
-    <!-- Ikone koje TV-i prikazuju u popisu uređaja (Serviio ih ima, mi ih nismo imali). -->
+    <!-- Ikone koje TV-i prikazuju u popisu uređaja (Serviio ih ima, mi ih nismo imali).
+         URL je APSOLUTAN i ima `dlna:profileID` — TV-i relativnu putanju ne razriješe. -->
     <iconList>
       <icon>
         <mimetype>image/png</mimetype>
         <width>48</width>
         <height>48</height>
         <depth>24</depth>
-        <url>/icon-48.png</url>
+        <url>{base_url}/icon-48.png</url>
+        <dlna:profileID>PNG_TN</dlna:profileID>
       </icon>
       <icon>
         <mimetype>image/png</mimetype>
         <width>120</width>
         <height>120</height>
         <depth>24</depth>
-        <url>/icon-120.png</url>
+        <url>{base_url}/icon-120.png</url>
+        <dlna:profileID>PNG_TN</dlna:profileID>
       </icon>
       <icon>
         <mimetype>image/png</mimetype>
         <width>256</width>
         <height>256</height>
         <depth>24</depth>
-        <url>/icon-256.png</url>
+        <url>{base_url}/icon-256.png</url>
+        <dlna:profileID>PNG_TN</dlna:profileID>
       </icon>
     </iconList>
     <serviceList>

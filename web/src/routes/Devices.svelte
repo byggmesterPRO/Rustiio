@@ -4,12 +4,14 @@
   import { onMount } from 'svelte'
   import { t } from '../lib/i18n.svelte.js'
   import { store, refreshProfiles, refreshDevices, toast } from '../lib/store.svelte.js'
-  import { get, post, put } from '../lib/api.js'
+  import { get, getText, post, put } from '../lib/api.js'
   import Icon from '../components/Icon.svelte'
+  import { trapFocus } from '../lib/focus.js'
   import { ago, dateTime } from '../lib/format.js'
 
   let opened = $state('')
   let generated = $state({})
+  let tomlSeq = 0
 
   const devices = $derived(store.devices?.devices ?? [])
   const profiles = $derived(store.profiles?.profiles ?? [])
@@ -25,6 +27,9 @@
   function label(device) {
     if (device.friendly_name) return device.friendly_name
     const ua = device.user_agent ?? ''
+    // Ključ uređaja bez UA je `ua:<puni User-Agent>` — u popisu se prikaže samo
+    // ime proizvoda („Mozilla", „VLC"), ne cijeli ključ sa prefiksom.
+    const bezPrefiksa = (device.key ?? '').replace(/^ua:/, '')
     const uzorci = [
       [/Portable SDK for UPnP devices\/([\d.]+)/i, (m) => `UPnP SDK ${m[1]}`],
       [/VLC\/([\d.]+)/i, (m) => `VLC ${m[1]}`],
@@ -39,7 +44,7 @@
       const pogodak = ua.match(uzorak)
       if (pogodak) return pretvori(pogodak)
     }
-    return device.key || device.ip || '?'
+    return bezPrefiksa.split(/[\/\s;]/)[0] || device.ip || '?'
   }
 
   /// Obitelj uređaja iz User-Agenta (mala oznaka uz ime).
@@ -74,10 +79,13 @@
       opened = ''
       return
     }
+    const seq = ++tomlSeq
     try {
       // Ključ uređaja zna sadržavati `/` i razmake (`ua:VLC/3.0.23 LibVLC/3.0.23`)
       // pa mora u URL enkodiran — inače zahtjev ode na pogrešnu rutu (405).
-      const text = await get(`/api/profile/${encodeURIComponent(device.key)}`, { headers: { accept: 'text/plain' } })
+      const text = await getText(`/api/profile/${encodeURIComponent(device.key)}`)
+      // Brzi klik A pa B: sporiji odgovor za A ne sme otvoriti A preko B.
+      if (seq !== tomlSeq) return
       generated = { ...generated, [device.key]: text }
       opened = device.key
     } catch (error) {
@@ -135,7 +143,7 @@
       toast('ok', t('devices.device_deleted'))
       await refreshDevices()
     } catch (error) {
-      toast('greska', `${t('devices.device_delete_failed')}: ${error.message ?? error}`)
+      toast('err', `${t('devices.device_delete_failed')}: ${error.message ?? error}`)
     }
   }
 
@@ -311,8 +319,16 @@
   }
 </script>
 
+<svelte:window
+  onkeydown={(event) => {
+    if (event.key !== 'Escape') return
+    potvrda = null
+    potvrdaUredjaja = null
+  }}
+/>
+
 <div class="bento">
-  <div class="card" style="--span: 7">
+  <div class="card" style="--span: 8">
     <div class="card-head">
       <span class="card-title" title={t('devices.hint')}>{t('devices.title')}</span>
       <span class="muted small hide-narrow">{t('devices.hint')}</span>
@@ -345,18 +361,18 @@
                     <div class="sub mono cut" title={device.user_agent ?? ''}>
                       {device.ip}{device.user_agent ? ` · ${device.user_agent}` : ''}
                     </div>
-                    <div class="meta muted small" title={dateTime(device.last_seen)}>
-                      {ago(device.last_seen)} · {device.requests}× {t('devices.requests')}
+                    <div class="meta muted small" title={dateTime(device.last_seen * 1000)}>
+                      {ago(device.last_seen * 1000)} · {device.requests}× {t('devices.requests')}
                     </div>
                   </td>
                   <td>
                     <!-- Jedan profil po uređaju: izabrani ako postoji, inače prepoznati. -->
                     <div class="prof">
                       {#if device.profile_choice}
-                        <span class="tag accent">{device.profile_choice}</span>
+                        <span class="tag accent" title={device.profile_choice}>{device.profile_choice}</span>
                         <span class="tag ok" title={t('devices.assign_hint')}>{t('devices.chosen')}</span>
                       {:else}
-                        <span class="tag">{device.profile || t('devices.no_profile')}</span>
+                        <span class="tag" title={device.profile || ''}>{device.profile || t('devices.no_profile')}</span>
                         <span class="tag muted-tag" title={t('devices.profile_auto')}>{t('devices.profile_auto')}</span>
                       {/if}
                     </div>
@@ -373,8 +389,8 @@
                     </select>
                   </td>
                   <td class="right nowrap">
-                    <button class="btn ghost" onclick={() => showToml(device)} title={t('devices.toml_hint')}>
-                      {opened === device.key ? '▾' : '▸'} TOML
+                    <button class="btn ghost" onclick={() => showToml(device)} title={t('devices.toml_hint')} aria-expanded={opened === device.key}>
+                      <Icon name={opened === device.key ? 'chevron-down' : 'chevron-right'} size={13} /> TOML
                     </button>
                     <button class="btn" onclick={() => saveProfile(device)} title={t('devices.make_profile_hint')}>
                       {t('devices.make_profile')}
@@ -391,7 +407,7 @@
                 </tr>
                 {#if opened === device.key}
                   <tr>
-                    <td colspan="5">
+                    <td colspan="3">
                       <div class="muted small" style="margin-bottom: 6px">{t('devices.headers')}:</div>
                       <div class="mono small" style="margin-bottom: 8px">
                         {#each Object.entries(device.headers ?? {}) as [key, value]}
@@ -412,7 +428,7 @@
     </div>
   </div>
 
-  <div class="card" style="--span: 5">
+  <div class="card" style="--span: 4">
     <div class="card-head">
       <span class="card-title">{t('devices.profiles_title')}</span>
       <span class="card-actions"><span class="pill">{profiles.length}</span></span>
@@ -475,9 +491,13 @@
     </div>
     <div class="card-body">
       {#if !pravila}
-        <div class="empty">{t('devices.pick_profile')}</div>
+        <div class="empty">{t('devices.rules_empty')}</div>
       {:else}
         <div class="pravila">
+          <label class="polje">
+            <span>{t('devices.profile_name')}</span>
+            <input class="input" bind:value={pravila.ime} placeholder={t('devices.new_profile_ph')} />
+          </label>
           <label class="polje">
             <span>{t('devices.video_codecs')}</span>
             <input class="input" bind:value={pravila.codecs} title={t('devices.list_hint')} />
@@ -535,20 +555,12 @@
             <input class="input num" type="number" placeholder="720" bind:value={pravila.target_height} />
           </label>
           <label class="polje">
-            <span>'Transcode (pretvaranje u hodu)'</span>
+            <span>{t('devices.transcode_on')}</span>
             <input type="checkbox" bind:checked={pravila.transcode_on} />
           </label>
             <label class="polje">
             <span>{t('devices.target_remux')}</span>
             <input type="checkbox" bind:checked={pravila.target_remux} />
-          </label>
-        </div>
-
-        <div class="podnaslov">{t('devices.profile_name')}</div>
-        <div class="pravila">
-          <label class="polje">
-            <span>{t('devices.profile_name')}</span>
-            <input class="input" bind:value={pravila.ime} placeholder={t('devices.new_profile_ph')} />
           </label>
         </div>
 
@@ -640,7 +652,7 @@
 
 {#if potvrdaUredjaja}
   <div class="modal">
-    <div class="modal-box" role="dialog" aria-modal="true" aria-label={t('devices.delete_device')}>
+    <div class="modal-box" role="dialog" aria-modal="true" aria-label={t('devices.delete_device')} use:trapFocus>
       <div class="modal-title">{t('devices.delete_device')}</div>
       <div class="modal-text">{potvrdaUredjaja.ime}</div>
       <div class="modal-note muted small">{t('devices.delete_device_hint')}</div>
@@ -656,7 +668,7 @@
 
 {#if potvrda}
   <div class="modal">
-    <div class="modal-box" role="dialog" aria-modal="true" aria-label={t('devices.confirm_delete')}>
+    <div class="modal-box" role="dialog" aria-modal="true" aria-label={t('devices.confirm_delete')} use:trapFocus>
       <div class="modal-title">{t('devices.confirm_delete')}</div>
       <div class="modal-text">
         {potvrda.ime} <span class="mono muted">({potvrda.id})</span>
@@ -708,6 +720,13 @@
     gap: 8px;
     min-width: 0;
   }
+  /* Ime profila je ključ (bez razmaka) — u uskom stupcu se odreže s „…",
+     cijelo ime ostaje u title-u (dodaje se u oznaci). Oznaka ide uz ime,
+     ne u novi red. */
+  .prof .name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .prof .tag { flex: 0 0 auto; max-width: 18ch; overflow: hidden; text-overflow: ellipsis; }
+  .tbl td:nth-child(2) { min-width: 180px; }
+  .tbl td:last-child .btn { margin-left: 4px; }
   /* Jedan redak, s točkicama: sirovi User-Agent je dug i prije je lomio redak
      u pet redova (cijeli tekst je u `title`). */
   .cut {
@@ -749,8 +768,7 @@
     margin: 16px 0 8px;
     font-size: 12.5px;
     font-weight: 600;
-    text-transform: uppercase;
-    letter-spacing: 0.04em;
+    color: var(--dim);
   }
   .akcije {
     display: flex;

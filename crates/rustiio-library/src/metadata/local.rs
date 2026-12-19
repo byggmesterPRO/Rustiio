@@ -46,6 +46,18 @@ pub fn find_local(video: &Path) -> Option<(PathBuf, Vec<u8>)> {
                 return Some((candidate, bytes));
             }
         }
+        // 4. Ista slika **uz mapu** (`Serije/Dead-End Job.jpg` pored mape
+        //    `Serije/Dead-End Job/`). Alati za sređivanje knjižnice tako ostave
+        //    sliku serije, a epizode su u podmapi — bez ovoga serija ostane bez
+        //    plakata iako slika postoji.
+        if let Some(parent) = dir.parent() {
+            for extension in IMAGE_EXTENSIONS {
+                let candidate = parent.join(format!("{folder}.{extension}"));
+                if let Some(bytes) = read_image(&candidate) {
+                    return Some((candidate, bytes));
+                }
+            }
+        }
     }
 
     None
@@ -103,11 +115,28 @@ mod tests {
     fn falls_back_to_folder_poster() {
         let dir = temp_dir("folder-poster");
         let video = dir.join("Epizoda 1.mp4");
-        fs::write(&video, b"epizoda").expect("video");
+        fs::write(&video, b"epizoda").expect("epizoda");
         fs::write(dir.join("folder.jpg"), image(1500)).expect("slika");
 
         assert!(find_local(&video).is_some());
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn finds_series_poster_next_to_the_folder() {
+        // `Serije/Marshals.jpg` + `Serije/Marshals/S01E01.mkv` — epizode su u
+        // podmapi, a slika serije pored nje (tako radi alat za sređivanje).
+        let root = temp_dir("sibling-poster");
+        let series = root.join("Marshals");
+        fs::create_dir_all(&series).expect("mapa serije");
+        let video = series.join("Marshals S01E01.mkv");
+        fs::write(&video, b"epizoda").expect("epizoda");
+        fs::write(root.join("Marshals.jpg"), image(3000)).expect("slika");
+
+        let (path, bytes) = find_local(&video).expect("poster");
+        assert_eq!(path, root.join("Marshals.jpg"));
+        assert_eq!(bytes.len(), 3000);
+        let _ = fs::remove_dir_all(&root);
     }
 
     #[test]

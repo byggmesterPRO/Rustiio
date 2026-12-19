@@ -242,18 +242,19 @@ export const FIELDS = {
     min: 1,
     max: 16,
   },
-  'transcode.buffer_secs': {
-    label: { hr: 'Puffer', en: 'Buffer' },
-    help: { hr: 'Sekunde unaprijed koje ffmpeg drži pred TV-om.', en: 'Seconds ffmpeg keeps ahead of the TV.' },
-    type: 'number',
-    min: 2,
-    max: 600,
-    unit: { hr: 's', en: 's' },
-  },
   'transcode.probe_duration': {
     label: { hr: 'Mjeri trajanje', en: 'Probe duration' },
     help: { hr: 'Isključeno ubrzava popis, ali TV ne vidi trajanje i ne može tražiti „skok na 20. minutu".', en: 'Off speeds up listings, but the TV loses duration and cannot seek.' },
     type: 'bool',
+  },
+  'transcode.what': {
+    label: { hr: 'Šta prekodirati', en: 'What to transcode' },
+    help: {
+      hr: 'av = slika i zvuk; audio = samo zvuk (slika se kopira, najmanje opterećenja); video = samo slika.',
+      en: 'av = picture and sound; audio = sound only (picture is copied, lightest); video = picture only.',
+    },
+    type: 'enum',
+    options: ['av', 'audio', 'video'],
   },
 
   'profiles.dir': {
@@ -278,9 +279,9 @@ export const FIELDS = {
 
   'ui.language': {
     label: { hr: 'Jezik', en: 'Language' },
-    help: { hr: 'Vrijedi odmah, bez restarta. auto prati jezik preglednika.', en: 'Applies immediately, no restart. auto follows the browser language.' },
+    help: { hr: 'Sučelje je samo na engleskom.', en: 'The interface is English only.' },
     type: 'enum',
-    options: ['auto', 'hr', 'en'],
+    options: ['en'],
     hot: true,
   },
 }

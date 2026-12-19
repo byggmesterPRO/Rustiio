@@ -4,7 +4,7 @@
 //! ili driver ne radi). Zato svaki kandidat dobije 1 sekundu testnog izvora: ako
 //! ffmpeg vrati 0, ubrzanje stvarno radi.
 
-use std::process::{Command, Stdio};
+use std::process::Command;
 
 use serde::{Deserialize, Serialize};
 use tracing::{debug, info, warn};
@@ -224,12 +224,9 @@ pub fn detect(ffmpeg_path: &str, requested: &str) -> HwSupport {
 
 /// Ima li ffmpeg `subtitles` filter (libass)? Bez njega burn-in ne moze raditi.
 fn has_subtitles_filter(ffmpeg_path: &str) -> bool {
-    std::process::Command::new(ffmpeg_path)
-        .args(["-hide_banner", "-filters"])
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .output()
+    let mut naredba = std::process::Command::new(ffmpeg_path);
+    naredba.args(["-hide_banner", "-filters"]);
+    rustiio_core::process::izvrsi(&mut naredba, std::time::Duration::from_secs(10))
         .map(|output| {
             String::from_utf8_lossy(&output.stdout)
                 .lines()
@@ -383,12 +380,10 @@ pub fn encoder_args(hw: HwAccel, bitrate_kbps: u32, needs_software_pix_fmt: bool
 }
 
 fn probe_binary(ffmpeg_path: &str) -> bool {
-    Command::new(ffmpeg_path)
-        .arg("-version")
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status()
-        .map(|status| status.success())
+    let mut naredba = Command::new(ffmpeg_path);
+    naredba.arg("-version");
+    rustiio_core::process::izvrsi(&mut naredba, std::time::Duration::from_secs(5))
+        .map(|output| output.status.success())
         .unwrap_or(false)
 }
 
@@ -433,13 +428,10 @@ fn test_encoder(ffmpeg_path: &str, hw: HwAccel) -> Result<(), String> {
         "-".to_string(),
     ]);
 
-    let output = Command::new(ffmpeg_path)
-        .args(&args)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::piped())
-        .output()
-        .map_err(|err| err.to_string())?;
+    let mut naredba = Command::new(ffmpeg_path);
+    naredba.args(&args);
+    let output = rustiio_core::process::izvrsi(&mut naredba, std::time::Duration::from_secs(20))
+        .ok_or_else(|| "ffmpeg test enkodera nije zavrsio u roku".to_string())?;
 
     if output.status.success() {
         return Ok(());

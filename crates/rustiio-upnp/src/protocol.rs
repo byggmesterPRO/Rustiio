@@ -122,11 +122,15 @@ pub fn guess_for_ext_with(ext: &str, op: &str, flags: &str, send_pn: bool) -> Pr
     if !send_pn {
         info.pn = None;
     }
-    if !op.trim().is_empty() {
-        info.op = Some(op.trim().to_string());
+    // Vrednosti iz profila idu u HTTP zaglavlje (`contentFeatures.dlna.org`):
+    // prihvataju se samo bezbedni znakovi, inace bi CRLF/bodovi zavrsili u zaglavlju.
+    let op = op.trim();
+    if !op.is_empty() && op.chars().all(|c| c.is_ascii_alphanumeric()) {
+        info.op = Some(op.to_string());
     }
-    if !flags.trim().is_empty() {
-        info.flags = Some(flags.trim().to_string());
+    let flags = flags.trim();
+    if !flags.is_empty() && flags.chars().all(|c| c.is_ascii_alphanumeric()) {
+        info.flags = Some(flags.to_string());
     }
     info
 }
@@ -135,8 +139,10 @@ pub fn guess_for_ext_with(ext: &str, op: &str, flags: &str, send_pn: bool) -> Pr
 pub fn guess_for_ext(ext: &str) -> ProtocolInfo {
     let mime = mime_for_ext(ext);
     match ext.to_ascii_lowercase().as_str() {
-        // MP4 s H.264/AAC je jedino gdje PN smijemo tvrditi bez ffprobe-a.
-        "mp4" | "m4v" => ProtocolInfo::new(mime).with_pn("AVC_MP4_MP_HD_1080i_AAC"),
+        // MP4/M4V: bez PN-a — fajl moze biti HEVC/AV1/4K/bez AAC zvuka, a PN
+        // `AVC_MP4_MP_HD_1080i_AAC` bi TV-u tvrdio nesto sto nije istina.
+        // (Serviio i ostali klijenti se snalaze sa golim MIME-om + OP/CI/FLAGS.)
+        "mp4" | "m4v" => ProtocolInfo::new(mime),
         // Zvuk i titlovi nemaju korisnih PN-ova.
         "mp3" | "m4a" | "aac" | "flac" | "wav" | "ogg" | "oga" | "srt" | "vtt" | "sub" | "ass" | "ssa"
         | "jpg" | "jpeg" | "png" => ProtocolInfo::bare(mime),
@@ -168,9 +174,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn mp4_gets_profile_but_mkv_stays_open() {
+    fn mp4_and_mkv_stay_open_without_pn() {
+        // MP4 bez PN-a: ne znamo kodek bez ffprobe-a, pa ne tvrdimo profil.
         let mp4 = guess_for_ext("mp4");
-        assert!(mp4.to_protocol_info().starts_with("http-get:*:video/mp4:DLNA.ORG_PN=AVC_MP4_MP"));
+        assert!(mp4.to_protocol_info().starts_with("http-get:*:video/mp4:"));
+        assert!(!mp4.content_features().contains("DLNA.ORG_PN"));
         assert!(mp4.content_features().contains("DLNA.ORG_OP=01"));
 
         let mkv = guess_for_ext("mkv");

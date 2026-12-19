@@ -3,6 +3,7 @@
 use std::collections::HashMap;
 use std::net::SocketAddr;
 use std::path::{Path as FsPath, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use axum::Router;
@@ -12,11 +13,16 @@ use axum::http::{HeaderMap, Method, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{any, get, post, put};
 use serde_json::json;
+use sha2::{Digest, Sha256};
 use tokio_util::io::ReaderStream;
 use tower_http::trace::TraceLayer;
 use tracing::{debug, info, warn};
 
 use rustiio_cds::{BrowseOptions, BrowseRequest, MAX_RESULTS, browse, sort_capabilities};
+
+/// Veličina sličice za pločicu na televizoru (`DLNA.ORG_PN=JPEG_TN`).
+const DLNA_THUMB: u32 = 160;
+use rustiio_core::{SERVICE_CONNECTION_MANAGER, SERVICE_CONTENT_DIRECTORY};
 use rustiio_profiles::{DeviceIdentity as DeviceKey, Profile};
 use rustiio_transcode::{PlaybackMode, StartRequest};
 use rustiio_upnp::protocol;
@@ -65,6 +71,7 @@ pub fn router(state: AppState) -> Router {
         .route("/api/playstate/{id}", get(api_playstate).put(api_set_playstate).delete(api_clear_playstate))
         .route("/api/decision/{id}", get(api_decision))
         .route("/art/{id}", get(api_art))
+        .route("/still/{id}", get(api_still))
         .route("/folderart/{id}", get(api_folder_art))
         .route("/collage/{id}", get(api_collage))
         .route("/api/folderart/{id}", post(api_folder_art_post))
@@ -164,9 +171,13 @@ async fn subscribe(state: AppState, service: &str, headers: HeaderMap) -> Respon
     if !notification_type.map(|value| value.eq_ignore_ascii_case("upnp:event")).unwrap_or(false) {
         return precondition_failed("fali NT: upnp:event");
     }
-    let callbacks = gena::parse_callbacks(&callback);
+    let mut callbacks = gena::parse_callbacks(&callback);
     if callbacks.is_empty() {
         return precondition_failed("CALLBACK nije valjan URL");
+    }
+    callbacks.truncate(gena::MAX_CALLBACKS);
+    if state.gena.len() >= gena::MAX_SUBSCRIPTIONS {
+        return precondition_failed("previse aktivnih pretplata");
     }
 
     let subscription = state.gena.subscribe(service, callbacks);
@@ -242,7 +253,8 @@ async fn content_directory_control(
             );
             let art = crate::art::StoreArt::new(state.store.clone(), state.base_url.clone())
                 .with_catalog(state.catalog.clone())
-                .with_art_dir(state.enricher.art_dir().to_path_buf());
+                .with_art_dir(state.enricher.art_dir().to_path_buf())
+                .with_thumbnail();
             let ugradjeni = crate::library::EmbeddedSubtitles {
                 catalog: std::sync::Arc::clone(&state.catalog),
                 probe: std::sync::Arc::clone(&state.media_probe),
@@ -274,7 +286,7 @@ async fn content_directory_control(
                         outcome.total,
                         outcome.update_id
                     );
-                    xml_response(soap::response(&request.service, &request.action, &inner))
+                    xml_response(soap::response(SERVICE_CONTENT_DIRECTORY, &request.action, &inner))
                 }
                 Err(err) => soap_fault_response(err.code(), &err.description()),
             }
@@ -290,6 +302,16 @@ async fn content_directory_control(
                 sort_criteria: arg(&args, "SortCriteria").unwrap_or_default(),
             };
             let profile = profile_for(&state, &headers, Some(peer)).await;
+            // Search ne prolazi kroz `prefetch_media` (ono gleda decu jednog cvora), pa
+            // metapodatke za kandidate pripremamo ovde — bez njih bi odluka bila "direct".
+            if let Ok(redovi) = rustiio_cds::search_rows(&state.store, &search_request) {
+                let putevi: Vec<PathBuf> = redovi
+                    .into_iter()
+                    .filter(|item| matches!(item.kind.as_str(), "video" | "audio"))
+                    .map(|item| item.path)
+                    .collect();
+                prefetch_paths(&state, putevi).await;
+            }
             let catalog = state.catalog.read().await;
             let engine = PlaybackEngine::new(
                 &profile,
@@ -300,7 +322,8 @@ async fn content_directory_control(
             );
             let art = crate::art::StoreArt::new(state.store.clone(), state.base_url.clone())
                 .with_catalog(state.catalog.clone())
-                .with_art_dir(state.enricher.art_dir().to_path_buf());
+                .with_art_dir(state.enricher.art_dir().to_path_buf())
+                .with_thumbnail();
             let ugradjeni = crate::library::EmbeddedSubtitles {
                 catalog: std::sync::Arc::clone(&state.catalog),
                 probe: std::sync::Arc::clone(&state.media_probe),
@@ -337,7 +360,7 @@ async fn content_directory_control(
                         outcome.total,
                         outcome.update_id
                     );
-                    xml_response(soap::response(&request.service, &request.action, &inner))
+                    xml_response(soap::response(SERVICE_CONTENT_DIRECTORY, &request.action, &inner))
                 }
                 Err(err) => {
                     warn!(criteria = %criteria.phrases.join(" "), error = %err.description(), "Search nije uspio");
@@ -346,19 +369,19 @@ async fn content_directory_control(
             }
         }
         "GetSortCapabilities" => xml_response(soap::response(
-            &request.service,
+            SERVICE_CONTENT_DIRECTORY,
             &request.action,
             &format!("      <SortCaps>{}</SortCaps>", sort_capabilities()),
         )),
         "GetSearchCapabilities" => xml_response(soap::response(
-            &request.service,
+            SERVICE_CONTENT_DIRECTORY,
             &request.action,
             &format!("      <SearchCaps>{}</SearchCaps>", rustiio_cds::SEARCH_CAPABILITIES),
         )),
         "GetSystemUpdateID" => {
             let catalog = state.catalog.read().await;
             xml_response(soap::response(
-                &request.service,
+                SERVICE_CONTENT_DIRECTORY,
                 &request.action,
                 &format!("      <Id>{}</Id>", catalog.update_id),
             ))
@@ -384,15 +407,15 @@ async fn connection_manager_control(
         "GetProtocolInfo" => {
             let source = protocol::source_protocol_info(&state.config.library.video_extensions);
             let inner = format!("      <Source>{}</Source>\n      <Sink></Sink>", escape(&source));
-            xml_response(soap::response(&request.service, &request.action, &inner))
+            xml_response(soap::response(SERVICE_CONNECTION_MANAGER, &request.action, &inner))
         }
         "GetCurrentConnectionIDs" => xml_response(soap::response(
-            &request.service,
+            SERVICE_CONNECTION_MANAGER,
             &request.action,
             "      <ConnectionIDs>0</ConnectionIDs>",
         )),
         "GetCurrentConnectionInfo" => xml_response(soap::response(
-            &request.service,
+            SERVICE_CONNECTION_MANAGER,
             &request.action,
             "      <RcSID>0</RcSID>\n      <AVTransportID>0</AVTransportID>\n      <ProtocolInfo></ProtocolInfo>\n      <PeerConnectionManager></PeerConnectionManager>\n      <PeerConnectionID>-1</PeerConnectionID>\n      <Direction>Output</Direction>\n      <Status>OK</Status>",
         )),
@@ -489,28 +512,60 @@ async fn izvuci_ugradjeni(
         return None;
     }
     let mapa = std::env::temp_dir().join("rustiio-titlovi");
-    std::fs::create_dir_all(&mapa).ok()?;
-    let izlaz = mapa.join(format!("{}-{index}.srt", staza.serve_name("izvucen")));
+    tokio::fs::create_dir_all(&mapa).await.ok()?;
+    // Ime kesa nosi i putanju videa: dva fajla sa istim klicem (npr. S01E01.mkv u
+    // dve serije) ne smiju da dele izvuceni titl.
+    let mut hasher = Sha256::new();
+    hasher.update(video.to_string_lossy().as_bytes());
+    let oznaka: String = format!("{:x}", hasher.finalize()).chars().take(12).collect();
+    let osnova = staza.serve_name("izvucen");
+    let osnova = osnova.strip_suffix(".srt").unwrap_or(&osnova);
+    let ime = format!("{osnova}-{oznaka}-{index}.srt");
+    let izlaz = mapa.join(&ime);
     if izlaz.metadata().map(|meta| meta.len() > 0).unwrap_or(false) {
         return Some(izlaz);
     }
-    let ishod = tokio::process::Command::new(state.sessions.ffmpeg_path())
+    // Privremeno ime je jedinstveno po zahtevu, pa se u kes prebacuje tek kad je
+    // ceo fajl napisan (dva paralelna zahteva ne citaju pola fajla).
+    static NEXT: AtomicU64 = AtomicU64::new(1);
+    let privremeni =
+        mapa.join(format!(".{ime}.{}-{}.part", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed)));
+    let mut naredba = tokio::process::Command::new(state.sessions.ffmpeg_path());
+    naredba
         .args(["-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-i"])
         .arg(video)
         .args(["-map", &format!("0:{index}"), "-f", "srt"])
-        .arg(&izlaz)
-        .output()
-        .await;
+        .arg(&privremeni)
+        .kill_on_drop(true);
+    // Titl na MKV-u sa 20 staza zna da se vuce minutama — bez granice bi zahtev visio.
+    let ishod = match tokio::time::timeout(Duration::from_secs(60), naredba.output()).await {
+        Ok(rezultat) => rezultat,
+        Err(_) => {
+            let _ = tokio::fs::remove_file(&privremeni).await;
+            warn!(title = %staza.display_name(), "izvlacenje ugradjenog titla je isteklo");
+            return None;
+        }
+    };
     match ishod {
-        Ok(_) if izlaz.metadata().map(|meta| meta.len() > 0).unwrap_or(false) => {
+        Ok(izlaz_procesa)
+            if izlaz_procesa.status.success()
+                && privremeni.metadata().map(|meta| meta.len() > 0).unwrap_or(false) =>
+        {
+            if let Err(greska) = tokio::fs::rename(&privremeni, &izlaz).await {
+                let _ = tokio::fs::remove_file(&privremeni).await;
+                warn!(%greska, "izvuceni titl nije premiesten u kes");
+                return None;
+            }
             debug!(putanja = %izlaz.display(), "ugradjeni titl izvucen");
             Some(izlaz)
         }
         Ok(izlaz_procesa) => {
+            let _ = tokio::fs::remove_file(&privremeni).await;
             warn!(greska = %String::from_utf8_lossy(&izlaz_procesa.stderr), "titl se nije izvukao");
             None
         }
         Err(greska) => {
+            let _ = tokio::fs::remove_file(&privremeni).await;
             warn!(%greska, "ffmpeg za titl nije pokrenut");
             None
         }
@@ -652,6 +707,18 @@ async fn serve_ffmpeg(
 
     let extension =
         node.path.extension().map(|e| e.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
+    let duration_ms = state.media_probe.get(&node.path).and_then(|info| info.duration_ms);
+    // Sta TV stvarno posalje kad premota/pauzira — bez ovoga se seek ne moze dijagnosticirati.
+    tracing::debug!(
+        object_id = %id,
+        range = %header_str(headers, "range").unwrap_or_else(|| "-".to_string()),
+        time_seek = %header_str(headers, "timeseekrange.dlna.org").unwrap_or_else(|| "-".to_string()),
+        transfer_mode = %header_str(headers, "transfermode.dlna.org").unwrap_or_else(|| "-".to_string()),
+        speed = %header_str(headers, "playback-rate.dlna.org").unwrap_or_else(|| "-".to_string()),
+        device = %header_str(headers, "user-agent").unwrap_or_else(|| "-".to_string()),
+        duration_ms = duration_ms.unwrap_or(0),
+        "transcode zahtjev"
+    );
     let request = StartRequest {
         input: &node.path,
         source_ext: &extension,
@@ -662,7 +729,13 @@ async fn serve_ffmpeg(
     };
 
     if head_only {
-        return transcode_response(decision, &content_features(&decision.protocol_info), None, start_at);
+        return transcode_response(
+            decision,
+            &content_features(&decision.protocol_info),
+            None,
+            start_at,
+            duration_ms,
+        );
     }
 
     let mut session = match state.sessions.start(&request, id, decision.hw.name()).await {
@@ -683,6 +756,7 @@ async fn serve_ffmpeg(
         &content_features(&decision.protocol_info),
         Some(axum::body::Body::from_stream(stream)),
         start_at,
+        duration_ms,
     )
 }
 
@@ -696,6 +770,7 @@ fn transcode_response(
     content_features: &str,
     body: Option<axum::body::Body>,
     start_at: Option<u64>,
+    duration_ms: Option<u64>,
 ) -> Response {
     let mut builder = Response::builder()
         .status(StatusCode::OK)
@@ -709,7 +784,16 @@ fn transcode_response(
         .header(header::CACHE_CONTROL, "no-store")
         // Duljina streama se ne zna unaprijed, a TV-i ne vole chunked bez ovoga.
         .header(header::CONNECTION, "close");
-    if let Some(start_ms) = start_at {
+    // Vremenski seek: DLNA trazi `npt=<pocetak>-<kraj>/<trajanje>`. Bez trajanja i bez
+    // kraja uredjaj ne zna dokle ide pa traku za premotavanje ne pokaze (Samsung).
+    // Saljemo ga i na obican zahtjev (`npt=0-...`), ne samo na seek.
+    if let Some(duration) = duration_ms.filter(|vrijednost| *vrijednost > 0) {
+        let start = start_at.unwrap_or(0);
+        builder = builder.header(
+            "timeseekrange.dlna.org",
+            rustiio_http::time_seek::response_header(start.min(duration), duration, duration),
+        );
+    } else if let Some(start_ms) = start_at {
         builder = builder.header(
             "timeseekrange.dlna.org",
             format!("npt={}-", rustiio_http::time_seek::format_npt(start_ms)),
@@ -779,6 +863,27 @@ async fn profile_for(state: &AppState, headers: &HeaderMap, peer: Option<SocketA
     profile
 }
 
+/// Profil za zapamćeni uređaj (bez živog zahtjeva): identitet se čita iz baze, pa
+/// isti redoslijed kao `profile_for` — izbor korisnika prvo, onda prepoznavanje.
+async fn profile_for_stored(state: &AppState, key: &str) -> Option<Profile> {
+    let records = rustiio_library::store::devices::all(&state.store).ok()?;
+    let record = records.into_iter().find(|device| device.key == key)?;
+    let identity = DeviceKey {
+        user_agent: Some(record.user_agent.clone()).filter(|ua| !ua.trim().is_empty()),
+        friendly_name: record.friendly_name.clone().filter(|ime| !ime.trim().is_empty()),
+        ip: Some(record.ip.clone()).filter(|ip| !ip.trim().is_empty()),
+        device_type: None,
+    };
+    let profiles = state.profiles.read().await;
+    let izbor = record.profile_choice.trim();
+    if !izbor.is_empty()
+        && let Some(profile) = profiles.all().iter().find(|item| item.id == izbor).cloned()
+    {
+        return Some(profile);
+    }
+    Some(profiles.identify(&identity).profile.clone())
+}
+
 fn device_key(headers: &HeaderMap, peer: Option<SocketAddr>) -> DeviceKey {
     DeviceKey {
         user_agent: header_str(headers, "user-agent"),
@@ -815,7 +920,6 @@ async fn prefetch_media(state: &AppState, request: &BrowseRequest) {
     if !state.config.transcode.enabled {
         return;
     }
-    let limit = 200;
     let paths: Vec<PathBuf> = {
         let catalog = state.catalog.read().await;
         let nodes = match rustiio_cds::views::find(&request.object_id) {
@@ -828,14 +932,22 @@ async fn prefetch_media(state: &AppState, request: &BrowseRequest) {
                 matches!(node.kind, rustiio_library::NodeKind::Video | rustiio_library::NodeKind::Audio)
             })
             .map(|node| node.path)
-            .filter(|path| !state.media_probe.is_known(path))
-            .take(limit)
             .collect()
     };
+    prefetch_paths(state, paths).await;
+}
+
+/// Pripremi metapodatke (ffprobe) za putanje koje jos nisu poznate, 4 u paraleli.
+async fn prefetch_paths(state: &AppState, paths: Vec<PathBuf>) {
+    if !state.config.transcode.enabled {
+        return;
+    }
+    let paths: Vec<PathBuf> =
+        paths.into_iter().filter(|path| !state.media_probe.is_known(path)).take(200).collect();
     if paths.is_empty() {
         return;
     }
-    debug!(count = paths.len(), object_id = %request.object_id, "pripremam metapodatke");
+    debug!(count = paths.len(), "pripremam metapodatke");
     for chunk in paths.chunks(4) {
         let mut set = tokio::task::JoinSet::new();
         for path in chunk {
@@ -916,6 +1028,9 @@ async fn api_profile_save(
     let Some(trenutni) = trenutni else {
         return (StatusCode::NOT_FOUND, format!("nepoznat profil: {id}")).into_response();
     };
+    if !valid_profile_id(&id) {
+        return (StatusCode::BAD_REQUEST, "neispravan id profila").into_response();
+    }
 
     let mut spojeni = serde_json::to_value(&trenutni).unwrap_or(serde_json::Value::Null);
     spoji_json(&mut spojeni, &izmjena);
@@ -957,6 +1072,16 @@ async fn api_profile_save(
 
 /// Vrati profil na ugrađena pravila (briše `<profiles_dir>/<id>.toml`).
 async fn api_profile_reset(State(state): State<AppState>, Path(id): Path<String>) -> Response {
+    if !valid_profile_id(&id) {
+        return (StatusCode::BAD_REQUEST, "neispravan id profila").into_response();
+    }
+    let postoji = {
+        let profiles = state.profiles.read().await;
+        profiles.all().iter().any(|profile| profile.id == id)
+    };
+    if !postoji {
+        return (StatusCode::NOT_FOUND, format!("nepoznat profil: {id}")).into_response();
+    }
     let putanja = state.profiles_dir().join(format!("{id}.toml"));
     if putanja.exists() {
         if let Err(error) = std::fs::remove_file(&putanja) {
@@ -974,6 +1099,9 @@ async fn api_profile_reset(State(state): State<AppState>, Path(id): Path<String>
 /// Ugrađeni profil bez datoteke nema se što izbrisati — njega se samo vraća na
 /// zadana pravila (`/reset`), pa tu vraćamo jasnu grešku umjesto tihe laži.
 async fn api_profile_delete(State(state): State<AppState>, Path(id): Path<String>) -> Response {
+    if !valid_profile_id(&id) {
+        return (StatusCode::BAD_REQUEST, "neispravan id profila").into_response();
+    }
     let (postoji, ugradjen) = {
         let profiles = state.profiles.read().await;
         let postoji = profiles.all().iter().any(|profile| profile.id == id);
@@ -1113,6 +1241,12 @@ async fn api_profile_create(
     info!(profile = %id, file = %putanja.display(), "novi profil spremljen");
     axum::Json(json!({ "ok": true, "id": id, "file": putanja.display().to_string(), "profiles": broj }))
         .into_response()
+}
+
+/// Dozvoljen id profila: samo slova, cifre, `-` i `_`. Ime ide u putanju
+/// (`<profiles_dir>/<id>.toml`), pa `../`, kosa crta ili tačka ne smeju proći.
+fn valid_profile_id(id: &str) -> bool {
+    !id.is_empty() && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
 }
 
 /// Ime profila u siguran id (`Samsung dnevna soba` → `samsung-dnevna-soba`).
@@ -1323,15 +1457,15 @@ async fn api_continue(
 
     match found {
         Ok(Ok(rows)) => axum::Json(json!({
-            "device": device,
-            "count": rows.len(),
-            "items": rows.iter().map(|(item, position)| {
-                let mut value = item_json(item);
-                value["position_ms"] = json!(position.position_ms);
-                value["progress"] = json!(position.progress());
-                value["updated_at"] = json!(position.updated_at);
-                value
-            }).collect::<Vec<_>>(),
+        "device": device,
+        "count": rows.len(),
+        "items": rows.iter().map(|(item, position)| {
+            let mut value = item_json(item);
+            value["position_ms"] = json!(position.position_ms);
+            value["progress"] = json!(position.progress());
+            value["updated_at"] = json!(position.updated_at);
+            value
+        }).collect::<Vec<_>>(),
         }))
         .into_response(),
         Ok(Err(error)) => api_error(StatusCode::INTERNAL_SERVER_ERROR, &error.to_string()),
@@ -1453,11 +1587,20 @@ async fn api_streams(State(state): State<AppState>) -> Response {
 }
 
 /// Zasto bi ovaj objekt isao kao transcode — za uredjaj koji pita (bez ffmpeg-a).
+/// `GET /api/decision/{id}?device=<ključ>` — provera za uređaj koji trenutno ne
+/// šalje zahtjev. Bez `device` odluka vrijedi za onoga koji pita (User-Agent).
+#[derive(serde::Deserialize)]
+struct DecisionQuery {
+    #[serde(default)]
+    device: Option<String>,
+}
+
 async fn api_decision(
     State(state): State<AppState>,
     ConnectInfo(peer): ConnectInfo<SocketAddr>,
     Path(id): Path<String>,
     headers: HeaderMap,
+    Query(query): Query<DecisionQuery>,
 ) -> Response {
     let node = {
         let catalog = state.catalog.read().await;
@@ -1466,7 +1609,14 @@ async fn api_decision(
     let Some(node) = node else {
         return (StatusCode::NOT_FOUND, "nepoznat objekt").into_response();
     };
-    let profile = profile_for(&state, &headers, Some(peer)).await;
+    let (profile, evaluated_for) = match query.device.as_deref().map(str::trim).filter(|key| !key.is_empty())
+    {
+        Some(key) => match profile_for_stored(&state, key).await {
+            Some(profile) => (profile, Some(key.to_string())),
+            None => return (StatusCode::NOT_FOUND, "nepoznat uredjaj").into_response(),
+        },
+        None => (profile_for(&state, &headers, Some(peer)).await, None),
+    };
 
     if !state.media_probe.is_known(&node.path) {
         let probe = state.media_probe.clone();
@@ -1492,6 +1642,7 @@ async fn api_decision(
         "title": node.title,
         "profile": profile.id,
         "profile_name": profile.name,
+        "evaluated_for": evaluated_for,
         "mode": summary.as_ref().map(|(mode, _)| mode.clone()),
         "reasons": summary.as_ref().map(|(_, reasons)| reasons.clone()),
         // Ista putanja koju TV dobiva u DIDL-u (ekstenzija izlaznog kontejnera).
@@ -1510,6 +1661,10 @@ async fn api_decision(
                 "width": video.width,
                 "height": video.height,
                 "bitrate_kbps": video.bitrate_kbps,
+                // Dubina boje i profil idu u odgovor: bez njih UI ne može reći
+                // zašto 10-bit HEVC ide u transcode (`pix_fmt` = yuv420p10le).
+                "pix_fmt": video.pix_fmt,
+                "profile": video.profile,
             })),
             "audio": info.audio.map(|audio| json!({
                 "codec": audio.codec,
@@ -1687,14 +1842,55 @@ fn arg(args: &std::collections::HashMap<String, String>, name: &str) -> Option<S
 }
 
 /// Poster objekta (`upnp:albumArtURI` u DIDL-u pokazuje ovamo).
-async fn api_art(State(state): State<AppState>, Path(id): Path<String>) -> Response {
+async fn api_art(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    Query(params): Query<HashMap<String, String>>,
+) -> Response {
     let Ok(item_id) = id.parse::<i64>() else {
         return (StatusCode::BAD_REQUEST, "neispravan id").into_response();
     };
+    // `size=tn` = prava sličica za pločicu na televizoru (JPEG_TN, 160×160).
+    let slicica = params.get("size").is_some_and(|size| size == "tn");
     let store = state.store.clone();
     let dir = state.enricher.art_dir().to_path_buf();
-    let found =
-        tokio::task::spawn_blocking(move || crate::art::serve(&store, &dir, item_id)).await.ok().flatten();
+    let dir_za_serve = dir.clone();
+    let found = tokio::task::spawn_blocking(move || crate::art::serve(&store, &dir_za_serve, item_id))
+        .await
+        .ok()
+        .flatten();
+    if let Some((path, _)) = &found
+        && slicica
+    {
+        let izvor = path.clone();
+        let cilj = dir.join(format!("slicica-{item_id}.jpg"));
+        // Sličica se obnavlja kad je poster noviji od nje.
+        let treba = match (std::fs::metadata(&cilj), std::fs::metadata(&izvor)) {
+            (Ok(slicica), Ok(poster)) => match (slicica.modified(), poster.modified()) {
+                (Ok(a), Ok(b)) => b > a,
+                _ => true,
+            },
+            (Err(_), _) => true,
+            _ => false,
+        };
+        if treba {
+            let (izvor, cilj) = (izvor.clone(), cilj.clone());
+            let _ =
+                tokio::task::spawn_blocking(move || crate::art::napravi_slicicu(&izvor, &cilj, DLNA_THUMB))
+                    .await;
+        }
+        if let Ok(bytes) = tokio::fs::read(&cilj).await {
+            return (
+                [
+                    (header::CONTENT_TYPE, "image/jpeg".to_string()),
+                    (header::CACHE_CONTROL, "public, max-age=3600".to_string()),
+                ],
+                bytes,
+            )
+                .into_response();
+        }
+        // Ako sličica nije uspjela, posluži poster (bolje ikakva slika nego prazna pločica).
+    }
     match found {
         Some((path, content_type)) => match tokio::fs::read(&path).await {
             Ok(bytes) => (
@@ -1716,6 +1912,33 @@ async fn api_art(State(state): State<AppState>, Path(id): Path<String>) -> Respo
             Err(_) => (StatusCode::NOT_FOUND, "slika nedostupna").into_response(),
         },
         None => (StatusCode::NOT_FOUND, "nema postera").into_response(),
+    }
+}
+
+/// Slika epizode (`/still/{id}`) — kadar iz serije, odvojeno od plakata serijala.
+async fn api_still(State(state): State<AppState>, Path(id): Path<String>) -> Response {
+    let Ok(item_id) = id.parse::<i64>() else {
+        return (StatusCode::BAD_REQUEST, "neispravan id").into_response();
+    };
+    let store = state.store.clone();
+    let dir = state.enricher.art_dir().to_path_buf();
+    let found = tokio::task::spawn_blocking(move || crate::art::serve_still(&store, &dir, item_id))
+        .await
+        .ok()
+        .flatten();
+    match found {
+        Some((path, content_type)) => match tokio::fs::read(&path).await {
+            Ok(bytes) => (
+                [
+                    (header::CONTENT_TYPE, content_type.to_string()),
+                    (header::CACHE_CONTROL, "public, max-age=3600".to_string()),
+                ],
+                bytes,
+            )
+                .into_response(),
+            Err(_) => (StatusCode::NOT_FOUND, "slika nedostupna").into_response(),
+        },
+        None => (StatusCode::NOT_FOUND, "nema slike").into_response(),
     }
 }
 
@@ -1749,6 +1972,10 @@ async fn api_metadata_refresh(
     State(state): State<AppState>,
     axum::Json(tijelo): axum::Json<serde_json::Value>,
 ) -> Response {
+    let id = tijelo.get("id").and_then(|vrijednost| vrijednost.as_str()).unwrap_or("");
+    if id.is_empty() {
+        return (StatusCode::BAD_REQUEST, "treba id").into_response();
+    }
     // Posteri su se mozda promijenili — obrisi predmemorirane kolaze da se sloze nanovo.
     if let Ok(ulaz) = std::fs::read_dir(state.enricher.art_dir()) {
         for stavka in ulaz.flatten() {
@@ -1758,10 +1985,6 @@ async fn api_metadata_refresh(
         }
     }
 
-    let id = tijelo.get("id").and_then(|vrijednost| vrijednost.as_str()).unwrap_or("");
-    if id.is_empty() {
-        return (StatusCode::BAD_REQUEST, "treba id").into_response();
-    }
     // Serija (`s:slug`), sezona (`s:slug:2`) ili pojedina stavka (broj).
     let (stavka_id, serija) = {
         let catalog = state.catalog.read().await;
@@ -2126,7 +2349,12 @@ async fn api_folder_art_post(
 
 /// `/collage/{id}` — kolaz (2x2) od postera onoga sto je u mapi. Pravi se prvi put
 /// kad ga netko zatrzi, a obnavlja se kad se pojavi noviji poster od postojeceg kolaza.
-async fn api_collage(State(state): State<AppState>, Path(id): Path<String>) -> Response {
+async fn api_collage(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    Query(params): Query<HashMap<String, String>>,
+) -> Response {
+    let slicica = params.get("size").is_some_and(|size| size == "tn");
     let art = crate::art::StoreArt::new(state.store.clone(), state.base_url.clone())
         .with_art_dir(state.enricher.art_dir().to_path_buf())
         .with_catalog(state.catalog.clone());
@@ -2135,9 +2363,16 @@ async fn api_collage(State(state): State<AppState>, Path(id): Path<String>) -> R
         let Some(cvor) = katalog.get(&id) else {
             return (StatusCode::NOT_FOUND, "nema takve mape").into_response();
         };
-        let Some(izlaz) = art.kolaz_putanja(&id) else {
+        let Some(mut izlaz) = art.kolaz_putanja(&id) else {
             return (StatusCode::NOT_FOUND, "nema predmemorije za slike").into_response();
         };
+        if slicica {
+            // Sličica za pločicu je kvadrat 160×160 — isti kolaž, manji.
+            izlaz = izlaz.with_file_name(format!(
+                "slicica-{}.jpg",
+                izlaz.file_stem().map(|ime| ime.to_string_lossy().to_string()).unwrap_or_default()
+            ));
+        }
         let posteri: Vec<std::path::PathBuf> = art
             .posteri_iz_podstabla(cvor, &katalog, 4)
             .into_iter()
@@ -2155,7 +2390,8 @@ async fn api_collage(State(state): State<AppState>, Path(id): Path<String>) -> R
         (Some(kolaz), Some(poster)) => poster > kolaz,
         _ => false,
     };
-    if treba_nov && crate::art::napravi_kolaz(&posteri, &izlaz, 600).is_none() && !izlaz.is_file() {
+    let velicina = if slicica { DLNA_THUMB } else { 720 };
+    if treba_nov && crate::art::napravi_kolaz(&posteri, &izlaz, velicina).is_none() && !izlaz.is_file() {
         // Nema iz cega sloziti kolaz: umjesto greske vratimo ugradjenu zadanu sliku.
         return axum::response::Redirect::temporary("/folder-tv.png").into_response();
     }

@@ -57,6 +57,16 @@ struct Group {
 }
 
 /// Posloži jedan video korijen: epizode u serije/sezone, filmovi po abecedi.
+/// Kratak stabilan otisak root mape (za razdvajanje istoimenih serija iz dva roota).
+fn root_otisak(catalog: &Catalog, root_id: &str) -> String {
+    use std::hash::{Hash, Hasher};
+    let putanja =
+        catalog.get(root_id).map(|node| node.path.to_string_lossy().to_string()).unwrap_or_default();
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    putanja.hash(&mut hasher);
+    format!("{:04x}", (hasher.finish() & 0xffff) as u16)
+}
+
 pub fn arrange_video(catalog: &mut Catalog, root_id: &str, pruni_prazne: bool) -> ArrangeSummary {
     let mut summary = ArrangeSummary::default();
 
@@ -102,7 +112,13 @@ pub fn arrange_video(catalog: &mut Catalog, root_id: &str, pruni_prazne: bool) -
             .or_else(|| naming::episode_number_hint(&node.file_name()))
             .or(context.episode)
             .unwrap_or(0);
-        let slug = slug_of(&series_title);
+        let temelj = slug_of(&series_title);
+        // Dva roota sa istoimenom serijom (stara i nova mapa) ne smeju da dele isti
+        // `s:<slug>` cvor — drugi bi prepisao prvi i epizode bi izgubile stablo.
+        let mut slug = temelj.clone();
+        if catalog.get(&series_id(&slug)).is_some_and(|postojeci| postojeci.parent_id != root_id) {
+            slug = format!("{temelj}-{}", root_otisak(catalog, root_id));
+        }
 
         let group = groups
             .entry(slug.clone())

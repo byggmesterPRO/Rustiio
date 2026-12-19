@@ -74,8 +74,26 @@ pub struct Poster {
     pub bytes: usize,
 }
 
+/// Ishod traženja sličice epizode.
+///
+/// Razlika `Missing` / `Unknown` je bitna: `Missing` se pamti (`still = 'none'`,
+/// epizoda se više ne pita), a `Unknown` se ne pamti — mrežni promašaj ne smije
+/// zauvijek ostaviti epizodu bez sličice.
+#[derive(Debug, Clone)]
+pub enum StillOutcome {
+    Found(Poster),
+    Missing,
+    Unknown,
+}
+
+/// Širina sličice epizode (`w300` = 16:9 kadar, dovoljno za popis na TV-u).
+pub const STILL_WIDTH: &str = "w300";
+
 /// Red izvora: lokalno → TMDB (ključ ili web) → Wikipedia → TVmaze → Cover Art Archive.
-pub use enrich::{PassSummary, forget_video_posters, run_pass, run_until_done};
+pub use enrich::{
+    PassSummary, forget_video_posters, forget_video_stills, run_pass, run_still_pass, run_until_done,
+    stills_until_done,
+};
 
 use crate::store::titles::ResolvedTitle;
 
@@ -100,6 +118,8 @@ impl Enricher {
             // Kratak connect timeout: mrtva adresa ne smije pojesti cijeli zahtjev.
             .timeout_connect(Some(std::time::Duration::from_secs(4)))
             .timeout_global(Some(std::time::Duration::from_secs(20)))
+            // Redirect lanac ne smije biti beskonacan ni voditi daleko od trazenog hosta.
+            .max_redirects(3)
             .user_agent(keyless::USER_AGENT)
             .build();
         let normalized = api_key.map(|key| key.trim().to_string()).filter(|key| !key.is_empty());
@@ -278,6 +298,60 @@ impl Enricher {
         let _ = cache::remove(&self.art_dir, item_id);
     }
 
+    /// Zaboravi i sličicu epizode (`art/<id>-still.jpg`).
+    pub fn forget_still(&self, item_id: i64) {
+        let _ = cache::remove_still(&self.art_dir, item_id);
+    }
+
+    /// Sličica (kadar) **epizode** — po ID-u serijala, nikad po imenu epizode.
+    ///
+    /// Plakat serijala ostaje netaknut (`items.poster`); ovo je druga slika,
+    /// `items.still`. Tako TV u popisu epizoda vidi kadar, a kartica serije i
+    /// dalje nosi plakat.
+    pub fn episode_still(
+        &self,
+        item_id: i64,
+        resolved: &ResolvedTitle,
+        season: i64,
+        episode: i64,
+    ) -> StillOutcome {
+        if resolved.kind != "tv" {
+            return StillOutcome::Missing;
+        }
+        if let Some(path) = cache::existing_still(&self.art_dir, item_id) {
+            return StillOutcome::Found(Poster { bytes: 0, path, source: None });
+        }
+        match tmdb::episode_still(
+            &self.agent,
+            &resolved.provider_id,
+            season,
+            episode,
+            self.api_key.as_deref(),
+            STILL_WIDTH,
+        ) {
+            Ok(Some(found)) if cache::is_image(&found.bytes) => {
+                let Ok(path) = cache::store_still(&self.art_dir, item_id, found.extension, &found.bytes)
+                else {
+                    return StillOutcome::Unknown;
+                };
+                tracing::info!(
+                    id = item_id,
+                    provider_id = %resolved.provider_id,
+                    sezona = season,
+                    epizoda = episode,
+                    "slicica epizode po ID-u"
+                );
+                StillOutcome::Found(Poster { path, source: Some(found.source), bytes: found.bytes.len() })
+            }
+            Ok(Some(found)) => {
+                tracing::warn!(id = item_id, url = %found.url, "dohvacena slicica nije slika");
+                StillOutcome::Unknown
+            }
+            Ok(None) => StillOutcome::Missing,
+            Err(()) => StillOutcome::Unknown,
+        }
+    }
+
     /// Poster za naslov (film, serija ili album).
     pub fn poster_for_query(&self, item_id: i64, query: &Query) -> Option<Poster> {
         if query.title.trim().is_empty() {
@@ -428,12 +502,49 @@ fn is_noise(word: &str) -> bool {
         }
     }
     // Kanal/grupa: `[YTS.AM]`, `-ELiTE`, `EZTVx.to`, `www.YTS.MX`.
+    // NE gledati samo zavrsetak (`am`/`mx`): tako bi `Dream`, `Team`, `Steam`,
+    // `Amsterdam` ispali iz naslova i pretraga postera bi promasila.
     word.contains('.')
         || word.contains('[')
         || word.contains(']')
         || word.starts_with("www")
-        || word.ends_with("mx")
-        || word.ends_with("am")
+        || word.starts_with('-')
+}
+
+/// Je li URL bezbedan za dohvat slike iz vanjskog izvora: samo http(s), i to
+/// javni host (bez localhosta, loopbacka, link-localea i `0.0.0.0`).
+///
+/// URL slike dolazi iz JSON-a trece strane (Wikipedia/TVmaze/Cover Art/TMDB), pa
+/// bez ove provjere kompromitovan odgovor moze natjerati server da gadja LAN.
+pub fn safe_image_url(url: &str) -> bool {
+    let Some(rest) = url.strip_prefix("https://").or_else(|| url.strip_prefix("http://")) else {
+        return false;
+    };
+    if rest.chars().any(|c| c.is_control() || c.is_whitespace()) {
+        return false;
+    }
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
+    let authority = authority.rsplit('@').next().unwrap_or(authority);
+    let host = if let Some(stripped) = authority.strip_prefix('[') {
+        stripped.split(']').next().unwrap_or("")
+    } else {
+        authority.split(':').next().unwrap_or("")
+    };
+    let lower = host.to_ascii_lowercase();
+    if lower.is_empty() || lower == "localhost" || lower.ends_with(".localhost") || lower.ends_with(".local")
+    {
+        return false;
+    }
+    if let Ok(ip) = host.parse::<std::net::IpAddr>() {
+        let zabranjeno = match ip {
+            std::net::IpAddr::V4(v4) => v4.is_loopback() || v4.is_link_local() || v4.is_unspecified(),
+            std::net::IpAddr::V6(v6) => v6.is_loopback() || v6.is_unspecified(),
+        };
+        if zabranjeno {
+            return false;
+        }
+    }
+    true
 }
 
 /// Tekst iz configa u obitelj adresa (`ipv4` je zadano).
@@ -481,5 +592,22 @@ mod tests {
         let query = guess_title("Test Film (2026)");
         assert_eq!(query.title, "Test Film");
         assert_eq!(query.year, Some(2026));
+    }
+}
+
+#[cfg(test)]
+mod url_tests {
+    use super::safe_image_url;
+
+    #[test]
+    fn image_urls_must_be_public_http() {
+        assert!(safe_image_url("https://image.tmdb.org/t/p/w500/abc.jpg"));
+        assert!(safe_image_url("https://upload.wikimedia.org/x.png"));
+        assert!(!safe_image_url("file:///etc/passwd"));
+        assert!(!safe_image_url("http://127.0.0.1:8200/api/restart"));
+        assert!(!safe_image_url("http://localhost/x"));
+        assert!(!safe_image_url("http://169.254.169.254/latest/meta-data"));
+        assert!(!safe_image_url("http://[::1]/x"));
+        assert!(!safe_image_url("https://example.com/a b.png"));
     }
 }

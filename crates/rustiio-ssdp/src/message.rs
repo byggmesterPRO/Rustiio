@@ -47,7 +47,11 @@ impl Message {
             if line.is_empty() {
                 continue;
             }
-            let (name, value) = line.split_once(':')?;
+            // Linija bez dvotocke (smece ili spojeno zaglavlje) se preskace, ne
+            // odbacuje ceo inace valjan M-SEARCH/NOTIFY.
+            let Some((name, value)) = line.split_once(':') else {
+                continue;
+            };
             headers.push((name.trim().to_ascii_lowercase(), value.trim().to_string()));
         }
 

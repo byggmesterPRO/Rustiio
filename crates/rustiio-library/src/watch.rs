@@ -80,7 +80,11 @@ impl LibraryWatcher {
 fn touches_library(event: &Event) -> bool {
     matches!(
         event.kind,
-        EventKind::Create(_) | EventKind::Remove(_) | EventKind::Modify(notify::event::ModifyKind::Name(_))
+        EventKind::Create(_)
+            | EventKind::Remove(_)
+            | EventKind::Modify(notify::event::ModifyKind::Name(_))
+            // Prepisivanje fajla na mestu (`cp`/ffmpeg preko postojeceg) je `Modify(Data)`.
+            | EventKind::Modify(notify::event::ModifyKind::Data(_))
     )
 }
 

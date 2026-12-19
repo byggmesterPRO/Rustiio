@@ -31,9 +31,13 @@ pub fn build_args(request: &StartRequest<'_>) -> Vec<String> {
 
     push(&mut args, &["-hide_banner", "-loglevel", "error", "-nostdin"]);
 
-    if let Some(start_ms) = request.start_at_ms.filter(|value| *value > 0) {
+    // Odakle pocinjemo (sekunde). Kad je seek, `-ss` preskoci na to mjesto, a izlazni
+    // timestampi moraju NASTAVITI od te sekunde (`-output_ts_offset`) — inace stream
+    // krece od 0, pa TV vrati pokazivac i titl na pocetak iako slika ide s pravog mjesta.
+    let pocetak_s = request.start_at_ms.filter(|value| *value > 0).map(|ms| ms as f64 / 1000.0);
+    if let Some(pocetak) = pocetak_s {
         args.push("-ss".to_string());
-        args.push(format!("{:.3}", start_ms as f64 / 1000.0));
+        args.push(format!("{pocetak:.3}"));
     }
 
     // Hardversko dekodiranje: GPU raspakira sliku, pa procesor (ili GPU) enkodira.
@@ -91,6 +95,11 @@ pub fn build_args(request: &StartRequest<'_>) -> Vec<String> {
                 }
             } else {
                 push(&mut args, &["-c:v", "copy"]);
+                // Kopija H.264 u MPEG-TS mora u Annex-B (isto kao u Remux grani):
+                // audio-only transcode sa MP4/MOV izvorom inace nosi AVCC ekstradatu.
+                if decision.container == "mpegts" && needs_annexb(request.source_ext) {
+                    push(&mut args, &["-bsf:v", "h264_mp4toannexb"]);
+                }
             }
 
             if let Some(audio) = &decision.audio_encoder {
@@ -119,6 +128,10 @@ pub fn build_args(request: &StartRequest<'_>) -> Vec<String> {
 
     // MPEG-TS bez ovoga zna dati "non monotonically increasing dts" na seeku.
     push(&mut args, &["-fflags", "+genpts"]);
+    // Isti pocetak u timestampima izlaza: TV tada zna da je 15. minuta stvarno 15. minuta.
+    if let Some(pocetak) = pocetak_s {
+        push(&mut args, &["-output_ts_offset", &format!("{pocetak:.3}")]);
+    }
     args.push("pipe:1".to_string());
     args
 }

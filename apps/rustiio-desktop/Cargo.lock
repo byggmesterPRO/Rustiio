@@ -306,6 +306,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1fd0f2584146f6f2ef48085050886acf353beff7305ebd1ae69500e27c67f64b"
 
 [[package]]
+name = "byteorder-lite"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8f1fe948ff07f4bd06c30984e69f5b4899c516a3ef74f34df92a2df2ab535495"
+
+[[package]]
 name = "bytes"
 version = "1.12.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1720,6 +1726,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "image"
+version = "0.25.9"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e6506c6c10786659413faa717ceebcb8f70731c0a60cbae39795fdf114519c1a"
+dependencies = [
+ "bytemuck",
+ "byteorder-lite",
+ "moxcms",
+ "num-traits",
+ "png 0.18.1",
+ "zune-core",
+ "zune-jpeg",
+]
+
+[[package]]
 name = "indexmap"
 version = "1.9.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2107,6 +2128,16 @@ dependencies = [
  "log",
  "wasi",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "moxcms"
+version = "0.7.11"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ac9557c559cd6fc9867e122e20d2cbefc9ca29d80d027a8e39310920ed2f0a97"
+dependencies = [
+ "num-traits",
+ "pxfm",
 ]
 
 [[package]]
@@ -2709,6 +2740,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "pxfm"
+version = "0.1.30"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d55d956fa96f5ec02be2e13af0e20391a5aa83d6a074e3ad368959d0fab299ea"
+
+[[package]]
+name = "qrcode"
+version = "0.14.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d68782463e408eb1e668cf6152704bd856c78c5b6417adaee3203d8f4c1fc9ec"
+
+[[package]]
 name = "quick-xml"
 version = "0.38.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2966,7 +3009,7 @@ dependencies = [
 
 [[package]]
 name = "rustiio-cds"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "rustiio-core",
  "rustiio-library",
@@ -2976,11 +3019,12 @@ dependencies = [
 
 [[package]]
 name = "rustiio-core"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "anyhow",
  "hostname",
  "serde",
+ "sha2 0.10.9",
  "toml 0.8.23",
  "tracing",
  "uuid",
@@ -2988,7 +3032,7 @@ dependencies = [
 
 [[package]]
 name = "rustiio-desktop"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "anyhow",
  "rustiio-core",
@@ -3001,7 +3045,7 @@ dependencies = [
 
 [[package]]
 name = "rustiio-http"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "anyhow",
  "axum",
@@ -3015,7 +3059,7 @@ dependencies = [
 
 [[package]]
 name = "rustiio-library"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "notify",
  "rusqlite",
@@ -3028,7 +3072,7 @@ dependencies = [
 
 [[package]]
 name = "rustiio-profiles"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -3038,13 +3082,16 @@ dependencies = [
 
 [[package]]
 name = "rustiio-server"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "anyhow",
  "axum",
  "axum-server",
  "futures-core",
+ "image",
  "mime_guess",
+ "percent-encoding",
+ "qrcode",
  "rust-embed",
  "rustiio-cds",
  "rustiio-core",
@@ -3057,6 +3104,7 @@ dependencies = [
  "rustls",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
  "sysinfo",
  "tokio",
  "tokio-util",
@@ -3068,7 +3116,7 @@ dependencies = [
 
 [[package]]
 name = "rustiio-ssdp"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "anyhow",
  "httpdate",
@@ -3080,7 +3128,7 @@ dependencies = [
 
 [[package]]
 name = "rustiio-transcode"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "anyhow",
  "rustiio-core",
@@ -3094,7 +3142,7 @@ dependencies = [
 
 [[package]]
 name = "rustiio-upnp"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "anyhow",
  "percent-encoding",
@@ -5526,3 +5574,18 @@ name = "zmij"
 version = "1.0.23"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "29666d0abbfad1e3dc4dcf6144730dd3a3ab225bbbdac83319345b1b44ccfc1b"
+
+[[package]]
+name = "zune-core"
+version = "0.5.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c1a65ee146f41cb456b005bc898af3ab1495ded4ee61ac3637103f40ccacac18"
+
+[[package]]
+name = "zune-jpeg"
+version = "0.5.15"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "27bc9d5b815bc103f142aa054f561d9187d191692ec7c2d1e2b4737f8dbd7296"
+dependencies = [
+ "zune-core",
+]

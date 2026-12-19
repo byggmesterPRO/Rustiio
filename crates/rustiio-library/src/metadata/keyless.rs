@@ -175,10 +175,9 @@ pub fn wikipedia_poster(agent: &ureq::Agent, query: &Query) -> Option<Found> {
     let json = get_text(agent, &wikipedia_search_images_url(&query.title))?;
     let pages = wikipedia_pages(&json);
     let wanted = super::tmdb::normalize_title(&query.title);
-    let picked = pages
-        .iter()
-        .find(|(title, image)| image.is_some() && title_matches(title, &wanted))
-        .or_else(|| pages.iter().find(|(_, image)| image.is_some()))?;
+    // Naslov clanka mora liciti na trazeni: "prva slika bilo kog rezultata" je
+    // cesto potpuno nepovezana slika (temu je pogodila pretraga, ne mi).
+    let picked = pages.iter().find(|(title, image)| image.is_some() && title_matches(title, &wanted))?;
     download(agent, Source::Wikipedia, picked.1.as_deref()?)
 }
 
@@ -235,7 +234,7 @@ fn get_text(agent: &ureq::Agent, url: &str) -> Option<String> {
         match agent.get(url).header("User-Agent", USER_AGENT).call() {
             Ok(mut response) => {
                 // I prekinut prijenos tijela je prolazna greška (Wikipedia zna zastati).
-                if let Ok(body) = response.body_mut().read_to_string() {
+                if let Ok(body) = response.body_mut().with_config().limit(2 * 1024 * 1024).read_to_string() {
                     return Some(body);
                 }
             }

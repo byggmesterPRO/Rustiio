@@ -23,21 +23,23 @@ pub struct Discovered {
     pub location: String,
     pub server: String,
     pub kind: MessageKind,
+    /// `NTS` zaglavlje (`ssdp:alive` / `ssdp:byebye`) — byebye nije ziv uredjaj.
+    pub nts: String,
 }
 
 impl Discovered {
     /// Stabilan kljuc za dedupe: USN ako ga ima, inace lokacija + target.
     fn key(&self) -> String {
         if self.usn.is_empty() {
-            format!("{}|{}", self.location, self.st)
+            format!("{}|{}|{}", self.location, self.st, self.nts)
         } else {
-            format!("{}|{}", self.usn, self.st)
+            format!("{}|{}|{}", self.usn, self.st, self.nts)
         }
     }
 
     /// Je li ovo najava prestanka rada (Serviio/neki server salje i byebye).
     pub fn is_byebye(&self) -> bool {
-        false
+        self.nts.eq_ignore_ascii_case("ssdp:byebye")
     }
 
     /// Kratki opis za ispis u CLI-ju.
@@ -83,6 +85,7 @@ pub async fn discover_target(search_target: &str, wait: Duration) -> anyhow::Res
                     location: msg.location().unwrap_or_default().to_string(),
                     server: msg.server().unwrap_or_default().to_string(),
                     kind: msg.kind,
+                    nts: msg.header("nts").unwrap_or_default().to_string(),
                 };
                 debug!(usn = %item.usn, st = %item.st, "SSDP odgovor");
                 found.entry(item.key()).or_insert(item);
@@ -110,7 +113,8 @@ mod tests {
             location: String::new(),
             server: String::new(),
             kind: MessageKind::Response,
+            nts: String::new(),
         };
-        assert_eq!(d.key(), "uuid:x::upnp:rootdevice|upnp:rootdevice");
+        assert_eq!(d.key(), "uuid:x::upnp:rootdevice|upnp:rootdevice|");
     }
 }

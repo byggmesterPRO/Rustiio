@@ -210,34 +210,42 @@ pub fn poster(agent: &ureq::Agent, query: &Query, api_key: Option<&str>, width: 
 
 /// JSON s API-ja (v3 ključ u upitu, v4 token u zaglavlju).
 fn fetch_api(agent: &ureq::Agent, kind: &str, title: &str, key: &str) -> Option<Vec<Hit>> {
-    let request = if looks_like_v4_token(key) {
-        agent
-            .get(&format!("{API_BASE}/search/{kind}?query={}", encode(title)))
-            .header("Authorization", &format!("Bearer {key}"))
+    let v4 = looks_like_v4_token(key);
+    let url = if v4 {
+        format!("{API_BASE}/search/{kind}?query={}", encode(title))
     } else {
-        agent.get(&api_search_url(kind, title, key))
+        api_search_url(kind, title, key)
     };
+    super::pacing::global().wait(&url);
+    let request =
+        if v4 { agent.get(&url).header("Authorization", &format!("Bearer {key}")) } else { agent.get(&url) };
     let mut response = request.call().ok()?;
-    let body = response.body_mut().read_to_string().ok()?;
+    let body = response.body_mut().with_config().limit(2 * 1024 * 1024).read_to_string().ok()?;
     let hits = parse_api_results(&body);
     (!hits.is_empty()).then_some(hits)
 }
 
 /// HTML s javne stranice pretrage.
 fn fetch_web(agent: &ureq::Agent, kind: &str, title: &str) -> Option<Vec<Hit>> {
+    let url = web_search_url(kind, title);
+    super::pacing::global().wait(&url);
     let mut response = agent
-        .get(&web_search_url(kind, title))
+        .get(&url)
         .header("Accept-Language", "en-US,en;q=0.9")
         .header("Accept", "text/html,application/xhtml+xml")
         .call()
         .ok()?;
-    let body = response.body_mut().read_to_string().ok()?;
+    let body = response.body_mut().with_config().limit(2 * 1024 * 1024).read_to_string().ok()?;
     let hits = parse_web_results(&body, kind);
     (!hits.is_empty()).then_some(hits)
 }
 
 /// Dohvati sliku (i provjeri da je slika, ne HTML s greškom).
 pub fn fetch_bytes(agent: &ureq::Agent, url: &str) -> Option<Vec<u8>> {
+    // URL slike dolazi iz JSON-a trece strane — ne dozvoli SSRF na LAN/loopback.
+    if !super::safe_image_url(url) {
+        return None;
+    }
     for attempt in 0..RETRIES {
         super::pacing::global().wait(url);
         if attempt > 0 {
@@ -247,7 +255,9 @@ pub fn fetch_bytes(agent: &ureq::Agent, url: &str) -> Option<Vec<u8>> {
         match result {
             Ok(mut response) => {
                 // Prekinut prijenos je prolazna greška — probaj ponovno.
-                let Ok(bytes) = response.body_mut().read_to_vec() else { continue };
+                let Ok(bytes) = response.body_mut().with_config().limit(5 * 1024 * 1024).read_to_vec() else {
+                    continue;
+                };
                 if bytes.len() > 1024 {
                     return Some(bytes);
                 }
@@ -466,8 +476,9 @@ pub fn gallery_best_poster(
 ) -> Option<(String, u32)> {
     let key = api_key?;
     let url = format!("{API_BASE}/{kind}/{id}/images?api_key={key}&include_image_language=en,null");
+    super::pacing::global().wait(&url);
     let mut response = agent.get(&url).call().ok()?;
-    let body = response.body_mut().read_to_string().ok()?;
+    let body = response.body_mut().with_config().limit(2 * 1024 * 1024).read_to_string().ok()?;
     let value: serde_json::Value = serde_json::from_str(&body).ok()?;
     let posteri = value.get("posters")?.as_array()?;
     let mut najbolji: Option<(String, u32, f64)> = None;
@@ -499,18 +510,20 @@ pub fn detail(agent: &ureq::Agent, kind: &str, id: &str, api_key: Option<&str>) 
     let (url, body) = match api_key {
         Some(key) => {
             let url = detail_url(kind, id, key);
+            super::pacing::global().wait(&url);
             let mut response = agent.get(&url).call().ok()?;
-            (url, response.body_mut().read_to_string().ok()?)
+            (url, response.body_mut().with_config().limit(2 * 1024 * 1024).read_to_string().ok()?)
         }
         None => {
             let url = format!("{WEB_BASE}/{kind}/{id}");
+            super::pacing::global().wait(&url);
             let mut response = agent
                 .get(&url)
                 .header("Accept-Language", "en-US,en;q=0.9")
                 .header("Accept", "text/html,application/xhtml+xml")
                 .call()
                 .ok()?;
-            let html = response.body_mut().read_to_string().ok()?;
+            let html = response.body_mut().with_config().limit(2 * 1024 * 1024).read_to_string().ok()?;
             return parse_web_detail(&html);
         }
     };
@@ -540,6 +553,56 @@ pub fn poster_by_id(
     let hash = zapis.poster_hash?;
     let source = if api_key.is_some() { Source::Tmdb } else { Source::TmdbWeb };
     image_as_found(agent, &hash, width, source)
+}
+
+/// Sličica (kadar) epizode — `/tv/{id}/season/{s}/episode/{e}`.
+///
+/// `Ok(None)` = zapis je pročitan i sličice nema (pamti se „nema je").
+/// `Err(())` = zahtjev nije uspio (mreža, ključ) — ne pamti se ništa, pa
+/// sljedeći prolaz pokuša ponovno. Bez te razlike bi jedan mrežni promašaj
+/// zauvijek pokopao sličice cijele sezone.
+#[allow(clippy::result_unit_err)] // `Err(())` je namjerno: razlika „nema je" / „nije uspjelo"
+pub fn episode_still(
+    agent: &ureq::Agent,
+    id: &str,
+    season: i64,
+    episode: i64,
+    api_key: Option<&str>,
+    width: &str,
+) -> Result<Option<Found>, ()> {
+    let key = api_key.ok_or(())?;
+    let path = format!("/tv/{id}/season/{season}/episode/{episode}?language=en-US");
+    let body = api_json(agent, &path, key)?;
+    let value: serde_json::Value = serde_json::from_str(&body).map_err(|_| ())?;
+    let hash = value
+        .get("still_path")
+        .and_then(|path| path.as_str())
+        .map(|path| path.trim_start_matches('/'))
+        .filter(|path| !path.is_empty());
+    let Some(hash) = hash else {
+        return Ok(None);
+    };
+    let url = image_url(hash, width);
+    let Some(bytes) = fetch_bytes(agent, &url) else {
+        return Err(());
+    };
+    let Some(extension) = extension_for(&bytes) else {
+        return Err(());
+    };
+    Ok(Some(Found { source: Source::Tmdb, url, bytes, extension }))
+}
+
+/// JSON s API-ja: v3 ključ ide u upit, v4 token u zaglavlje.
+fn api_json(agent: &ureq::Agent, path: &str, key: &str) -> Result<String, ()> {
+    let v4 = looks_like_v4_token(key);
+    let separator = if path.contains('?') { '&' } else { '?' };
+    let url =
+        if v4 { format!("{API_BASE}{path}") } else { format!("{API_BASE}{path}{separator}api_key={key}") };
+    super::pacing::global().wait(&url);
+    let request =
+        if v4 { agent.get(&url).header("Authorization", &format!("Bearer {key}")) } else { agent.get(&url) };
+    let mut response = request.call().map_err(|_| ())?;
+    response.body_mut().with_config().limit(2 * 1024 * 1024).read_to_string().map_err(|_| ())
 }
 
 /// Slika s TMDB-a kao `Found` (uz provjeru da je stvarno slika).

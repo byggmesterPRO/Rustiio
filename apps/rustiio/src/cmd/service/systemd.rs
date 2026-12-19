@@ -43,7 +43,7 @@ Wants=network-online.target
 [Service]
 Type=simple
 ExecStart={exec}
-Restart=on-failure
+Restart=always
 RestartSec=3
 # Server radi kao obican korisnik; drzi ga zivim systemd, ne shell.
 KillSignal=SIGTERM
@@ -145,7 +145,7 @@ mod tests {
             unit(Path::new("/usr/local/bin/rustiio"), Path::new("/var/lib/rustiio/config.toml"), false);
         assert!(text.contains("ExecStart=/usr/local/bin/rustiio run --config /var/lib/rustiio/config.toml"));
         assert!(text.contains("WantedBy=multi-user.target"));
-        assert!(text.contains("Restart=on-failure"));
+        assert!(text.contains("Restart=always"));
     }
 
     #[test]

@@ -37,6 +37,15 @@ pub struct Playback {
 /// Trait je namjerno ovako mali: `rustiio-cds` ne zna nista o profilima ni ffmpeg-u.
 pub trait PlaybackResolver {
     fn resolve(&self, node: &Node) -> Option<Playback>;
+    /// Trajanje zapisa u milisekundama za DIDL `res@duration`.
+    ///
+    /// Bez trajanja televizor ne pokaže traku za premotavanje i ne pošalje
+    /// `TimeSeekRange`, pa transkodirani stream (koji nema velicinu ni Range)
+    /// ostane bez seeka. Vrijedi i za direct play — trajanje je tada tacno ono
+    /// iz zapisa, a ne iz kontejnera koji TV sam procita.
+    fn duration_ms(&self, _node: &Node) -> Option<u64> {
+        None
+    }
 }
 
 /// Sve sto CDS treba znati o serveru (bez ovoga bi lista argumenata rasla svakom fazom).
@@ -193,7 +202,11 @@ pub fn browse(
             return Ok(BrowseOutcome { didl: render_didl(&[object]), total: 1, returned: 1, update_id });
         }
         let mut items = view.items(catalog, options.recent_limit);
-        sort_nodes(&mut items, &request.sort_criteria);
+        // `Nedavno dodano` je vec poredano po vremenu dodavanja: bez `SortCriteria`
+        // ga ne pretvaraj u abecedni spisak. Ostale kategorije se sortiraju normalno.
+        if view != View::Recent || !request.sort_criteria.trim().is_empty() {
+            sort_nodes(&mut items, &request.sort_criteria);
+        }
         return paginate(catalog, items, request, options, update_id);
     }
 
@@ -288,6 +301,11 @@ pub fn node_to_object(node: &Node, catalog: &Catalog, options: &BrowseOptions<'_
     if let Some(size) = size {
         resource = resource.with_size(size);
     }
+    // Trajanje mora ici u DIDL: bez `res@duration` TV ne pokaze traku i ne
+    // posalje `TimeSeekRange`, pa transkodirani („.mpg") stream nema premotavanje.
+    if let Some(trajanje) = options.playback.and_then(|resolver| resolver.duration_ms(node)) {
+        resource = resource.with_duration(&didl::format_duration(trajanje));
+    }
 
     // Titlovi: jezik je u **imenu** koje posluzujemo (`Film.en.srt`), pa ga svaki
     // klijent vidi kao `English` — nema izmisljenih `Language 1`.
@@ -301,9 +319,16 @@ pub fn node_to_object(node: &Node, catalog: &Catalog, options: &BrowseOptions<'_
     rustiio_library::subtitles::poredaj(&mut sve);
     let titlovi: Vec<&SubtitleTrack> = sve.iter().filter(|staza| staza.is_text()).collect();
     if let Some(prva) = titlovi.first() {
-        let ime = escape_path_segment(&prva.serve_name(&video_stem));
+        let ime_fajla = prva.serve_name(&video_stem);
+        let ime = escape_path_segment(&ime_fajla);
         let sub_url = format!("{}/sub/{}/{ime}", options.base_url, node.id);
-        resource = resource.with_caption(&sub_url, &prva.codec);
+        // `sec:type` je tip titla koji server stvarno salje (`srt`), ne ffprobe
+        // kodek (`subrip`) — Samsung `subrip` ne prepozna i titl preskoci.
+        let tip = std::path::Path::new(&ime_fajla)
+            .extension()
+            .map(|ekstenzija| ekstenzija.to_string_lossy().to_ascii_lowercase())
+            .unwrap_or_else(|| "srt".to_string());
+        resource = resource.with_caption(&sub_url, &tip);
     }
 
     let mut object = Object::item(&node.id, &node.parent_id, &node.title, class).with_resource(resource);
@@ -537,6 +562,43 @@ mod tests {
         opts.recent_limit = 2;
         let out = browse(&catalog, &children_request("v:recent"), &opts).expect("browse");
         assert_eq!(out.total, 2);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Uredjaj koji ne moze original: resurs ide na `/tr/...` i mora nositi trajanje.
+    struct SaTranscodeom;
+
+    impl PlaybackResolver for SaTranscodeom {
+        fn resolve(&self, node: &Node) -> Option<Playback> {
+            Some(Playback {
+                path: format!("/tr/{}/Epizoda.ts", node.id),
+                protocol_info:
+                    "http-get:*:video/mpeg:DLNA.ORG_PN=AVC_TS_HP_HD_AC3;DLNA.ORG_OP=10;DLNA.ORG_CI=1"
+                        .to_string(),
+            })
+        }
+
+        fn duration_ms(&self, _node: &Node) -> Option<u64> {
+            Some(3_601_898)
+        }
+    }
+
+    #[test]
+    fn transcode_resource_carries_duration_so_the_tv_can_seek() {
+        // Bez `res@duration` televizor ne pokaze traku i ne posalje `TimeSeekRange`,
+        // pa transkodirani („.mpg") stream nema premotavanje.
+        let dir = temp_dir("trajanje");
+        std::fs::write(dir.join("Epizoda.mkv"), vec![0u8; 64]).unwrap();
+        let catalog = catalog_with(&dir);
+
+        let transcode = SaTranscodeom;
+        let mut opts = options();
+        opts.playback = Some(&transcode);
+        let out = browse(&catalog, &children_request("v:video"), &opts).expect("browse");
+
+        assert!(out.didl.contains("/tr/"), "resurs mora ici na transcode: {}", out.didl);
+        assert!(out.didl.contains(r#"duration="1:00:01.898""#), "nema trajanja: {}", out.didl);
+        assert!(out.didl.contains("DLNA.ORG_OP=10"), "vremenski seek mora biti oglasen");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

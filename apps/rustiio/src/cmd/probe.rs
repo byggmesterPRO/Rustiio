@@ -13,7 +13,8 @@ pub async fn execute(args: ProbeArgs) -> anyhow::Result<()> {
         println!("  Nema odgovora.");
         println!("  Provjeri: (1) jesi li na istoj mreži, (2) firewall ne blokira UDP 1900,");
         println!("            (3) probaj veći --wait, (4) da server uopće radi.");
-        return Ok(());
+        // Skripte moraju razlikovati "nema uredjaja" od uspeha.
+        std::process::exit(1);
     }
 
     println!("  {:16} {:44} LOCATION / SERVER", "ADRESA", "TARGET");

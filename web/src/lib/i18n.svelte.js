@@ -1,27 +1,24 @@
-// Prijevod (hr/en) — od početka, jer se poslije ne vraća.
+// Interface language: English only. Croatian strings stay in strings.js as data,
+// but nothing selects them any more — no `auto` from the browser, no picker.
 //
-// Zadano `auto`: jezik se uzima iz preglednika; izbor se pamti u `config.ui.language`.
-
-/// Trenutni jezik; `auto` se razrješava iz preglednika.
+// Earlier `auto` meant "whatever the browser says": on a Croatian browser the whole
+// UI came up in Croatian, and every screenshot differed. One language, everywhere.
 
 import { dictionaries } from './strings.js'
 
-export const i18n = $state({ lang: 'hr', choice: 'auto' })
+export const i18n = $state({ lang: 'en', choice: 'en' })
 
-export function setLocale(choice) {
-  i18n.choice = choice || 'auto'
-  if (i18n.choice === 'auto') {
-    const browser = (navigator.language || 'hr').slice(0, 2).toLowerCase()
-    i18n.lang = browser === 'en' ? 'en' : 'hr'
-  } else {
-    i18n.lang = dictionaries[i18n.choice] ? i18n.choice : 'hr'
-  }
-  document.documentElement.lang = i18n.lang
+/// Kept for callers that still pass a language (config, settings) — the answer is
+/// always English, so the UI cannot drift between devices.
+export function setLocale(_choice) {
+  i18n.choice = 'en'
+  i18n.lang = 'en'
+  document.documentElement.lang = 'en'
 }
 
 export function t(path) {
   const parts = path.split('.')
-  let value = dictionaries[i18n.lang] ?? dictionaries.hr
+  let value = dictionaries.en ?? dictionaries.hr
   for (const part of parts) {
     value = value?.[part]
     if (value === undefined) return path
@@ -29,8 +26,4 @@ export function t(path) {
   return value
 }
 
-export const languages = [
-  { id: 'auto', label: () => (i18n.lang === 'en' ? 'Auto' : 'Automatski') },
-  { id: 'hr', label: () => 'Hrvatski' },
-  { id: 'en', label: () => 'English' },
-]
+export const languages = [{ id: 'en', label: () => 'English' }]

@@ -5,11 +5,12 @@
   import { onMount } from 'svelte'
   import { t, i18n } from '../lib/i18n.svelte.js'
   import Icon from '../components/Icon.svelte'
-  import { get, put, post } from '../lib/api.js'
-  import { toast, refreshStatus } from '../lib/store.svelte.js'
+  import { get, put } from '../lib/api.js'
+  import { toast, refreshStatus, restartServer } from '../lib/store.svelte.js'
   import { SECTIONS, fieldsOf, getPath, setPath, metaOf } from '../lib/settings-schema.js'
   import Field from '../components/Field.svelte'
   import TranscodeScan from '../components/TranscodeScan.svelte'
+  import DecisionCheck from '../components/DecisionCheck.svelte'
 
   let config = $state(null)
   let original = $state(null)
@@ -37,8 +38,7 @@
     }
   })
 
-  const hr = $derived(i18n.lang !== 'en')
-  const text = (item) => (item && typeof item === 'object' ? (item[i18n.lang] ?? item.hr ?? '') : (item ?? ''))
+  const text = (item) => (item && typeof item === 'object' ? (item[i18n.lang] ?? item.en ?? '') : (item ?? ''))
 
   /// Sva polja koja se razlikuju od spremljenog stanja (ista logika kao na serveru).
   const changed = $derived.by(() => diff(original, config))
@@ -106,7 +106,7 @@
       original = JSON.parse(JSON.stringify(config))
       pendingRestart = result?.traze_restart ?? []
       const count = result?.promijenjena?.length ?? 0
-      toast('ok', hr ? `Spremljeno (${count} ${count === 1 ? 'polje' : 'polja'})` : `Saved (${count} fields)`)
+      toast('ok', `${t('common.saved')} (${count})`)
       if (result?.restart_potreban) {
         toast('warn', t('set.some_fields_apply_only_after_a_service_res'), 9000)
       }
@@ -122,13 +122,9 @@
 
   async function restartService() {
     if (!confirm(t('set.restart_the_service_now_streams_will_drop'))) return
-    try {
-      await post('/api/restart')
-      toast('warn', t('set.service_is_coming_back_page_will_reload'), 8000)
-      setTimeout(() => location.reload(), 6000)
-    } catch (error) {
-      toast('err', error.message)
-    }
+    // Zajednički restart ceka da server stvarno odgovori (poll /api/status) umesto
+    // fiksnih 6 s + `location.reload()`, koje je primalo praznu stranicu kad servis sporije dize.
+    restartServer()
   }
 
   function applyRaw() {
@@ -303,6 +299,7 @@
           {/each}
           {#if aktivna.key === 'transcode'}
             <TranscodeScan />
+            <DecisionCheck />
           {/if}
         </div>
       </section>
@@ -311,9 +308,7 @@
     {#if config}
       <div class="savebar">
         <span class="badge" class:info={changed.length > 0} class:ok={changed.length === 0}>
-          {changed.length > 0
-            ? `${changed.length} ${hr ? (changed.length === 1 ? 'promjena' : 'promjena') : 'changed'}`
-            : t('set.all_saved')}
+          {changed.length > 0 ? `${changed.length} changed` : t('set.all_saved')}
         </span>
         {#if changed.length > 0}
           <span class="small faint mono hide-sm" style="max-width: 46ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">
@@ -351,22 +346,28 @@
     display: flex;
     align-items: center;
     gap: 7px;
-    border: 1px solid var(--border, #262b35);
-    background: color-mix(in srgb, var(--card, #14171d) 70%, transparent);
+    border: 1px solid var(--line);
+    background: var(--surface);
     color: inherit;
     font: inherit;
     font-size: 0.9rem;
     border-radius: 999px;
     padding: 0.4rem 0.85rem;
     cursor: pointer;
+    transition: border-color 0.15s ease, background 0.15s ease, color 0.15s ease;
   }
   .tab:hover {
-    border-color: color-mix(in srgb, #e5e5e5 45%, var(--border, #262b35));
+    border-color: var(--line-strong);
+    background: var(--surface-2);
+  }
+  .tab:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
   }
   .tab.active {
-    border-color: #e5e5e5;
-    background: color-mix(in srgb, #e5e5e5 16%, transparent);
-    color: #fafafa;
+    border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+    background: color-mix(in srgb, var(--accent) 12%, transparent);
+    color: var(--text);
     font-weight: 600;
   }
   .tab svg {
@@ -384,7 +385,7 @@
     width: 6px;
     height: 6px;
     border-radius: 50%;
-    background: var(--warn, #d4d4d8);
+    background: var(--warn);
   }
   @media (max-width: 700px) {
     .tabs {

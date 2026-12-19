@@ -8,6 +8,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::RwLock;
+use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 
@@ -170,7 +171,8 @@ impl MediaInfo {
 
 /// Pokreni ffprobe nad fajlom (blokirajuce — zovi iz `spawn_blocking`).
 pub fn probe(path: &Path, ffprobe_path: &str) -> Option<MediaInfo> {
-    let output = Command::new(ffprobe_path)
+    let mut naredba = Command::new(ffprobe_path);
+    naredba
         .args([
             "-v",
             "error",
@@ -181,19 +183,19 @@ pub fn probe(path: &Path, ffprobe_path: &str) -> Option<MediaInfo> {
             "-show_entries",
             "stream=index,codec_type,codec_name,width,height,channels,bit_rate,profile,level,pix_fmt:stream_tags=language,title:stream_disposition=default,forced:format=format_name,duration,size,bit_rate",
         ])
-        .arg(path)
-        .output();
+        .arg(path);
+    let output = crate::process::izvrsi(&mut naredba, std::time::Duration::from_secs(15));
 
     match output {
-        Ok(output) if output.status.success() => {
+        Some(output) if output.status.success() => {
             MediaInfo::from_json(&String::from_utf8_lossy(&output.stdout))
         }
-        Ok(output) => {
+        Some(output) => {
             debug!(path = %path.display(), stderr = %String::from_utf8_lossy(&output.stderr).trim(), "ffprobe nije procitao fajl");
             None
         }
-        Err(err) => {
-            warn!(program = ffprobe_path, error = %err, "ffprobe se ne moze pokrenuti");
+        None => {
+            warn!(program = ffprobe_path, "ffprobe se ne moze pokrenuti ili je prekoracio rok");
             None
         }
     }
@@ -208,16 +210,33 @@ pub struct MediaProbe {
     ffprobe: String,
     enabled: bool,
     cache: RwLock<HashMap<PathBuf, Option<MediaInfo>>>,
+    /// Neuspesi (fajl se jos kopira, 0 bajtova, privremena greska) — pamte se
+    /// kratko, ne zauvek: posle kopiranja isti fajl mora dobiti metapodatke.
+    failed: RwLock<HashMap<PathBuf, Instant>>,
 }
+
+/// Koliko dugo se neuspeo ffprobe tretira kao "ne znam" bez ponovnog pokusaja.
+const FAILED_TTL: Duration = Duration::from_secs(60);
 
 impl MediaProbe {
     pub fn new(ffprobe: impl Into<String>, enabled: bool) -> Self {
-        Self { ffprobe: ffprobe.into(), enabled, cache: RwLock::new(HashMap::new()) }
+        Self {
+            ffprobe: ffprobe.into(),
+            enabled,
+            cache: RwLock::new(HashMap::new()),
+            failed: RwLock::new(HashMap::new()),
+        }
     }
 
-    /// Je li fajl vec proban (bilo uspjesno ili neuspjesno)?
+    /// Je li fajl vec proban (bilo uspjesno ili neuspjesno, u roku svezine)?
     pub fn is_known(&self, path: &Path) -> bool {
-        self.cache.read().map(|cache| cache.contains_key(path)).unwrap_or(false)
+        let fresh_fail = self
+            .failed
+            .read()
+            .ok()
+            .and_then(|failed| failed.get(path).map(|at| at.elapsed() < FAILED_TTL))
+            .unwrap_or(false);
+        fresh_fail || self.cache.read().map(|cache| cache.contains_key(path)).unwrap_or(false)
     }
 
     /// Metapodaci iz cachea (ne pokrece ffprobe).
@@ -230,12 +249,40 @@ impl MediaProbe {
         if let Some(hit) = self.cache.read().ok().and_then(|cache| cache.get(path).cloned()) {
             return hit;
         }
+        if self
+            .failed
+            .read()
+            .ok()
+            .and_then(|failed| failed.get(path).map(|at| at.elapsed() < FAILED_TTL))
+            .unwrap_or(false)
+        {
+            return None;
+        }
         let info = if self.enabled { probe(path, &self.ffprobe) } else { None };
-        if let Ok(mut cache) = self.cache.write() {
-            if cache.len() >= 50_000 {
-                cache.clear();
+        match &info {
+            Some(_) => {
+                if let Ok(mut failed) = self.failed.write() {
+                    failed.remove(path);
+                }
+                if let Ok(mut cache) = self.cache.write() {
+                    if cache.len() >= 50_000 {
+                        cache.clear();
+                    }
+                    cache.insert(path.to_path_buf(), info.clone());
+                }
             }
-            cache.insert(path.to_path_buf(), info.clone());
+            None => {
+                // Neuspeh NE ide u glavni kes — samo kratku oznaku, pa se posle TTL-a proverava iznova.
+                if let Ok(mut cache) = self.cache.write() {
+                    cache.remove(path);
+                }
+                if let Ok(mut failed) = self.failed.write() {
+                    if failed.len() >= 50_000 {
+                        failed.clear();
+                    }
+                    failed.insert(path.to_path_buf(), Instant::now());
+                }
+            }
         }
         info
     }
@@ -243,7 +290,12 @@ impl MediaProbe {
     /// Upiši metapodatke bez pozivanja ffprobe-a (pozadinsko punjenje cachea, testovi).
     pub fn remember(&self, path: &Path, info: Option<MediaInfo>) {
         if let Ok(mut cache) = self.cache.write() {
-            cache.insert(path.to_path_buf(), info);
+            cache.insert(path.to_path_buf(), info.clone());
+        }
+        if info.is_some()
+            && let Ok(mut failed) = self.failed.write()
+        {
+            failed.remove(path);
         }
     }
 
@@ -251,11 +303,17 @@ impl MediaProbe {
         if let Ok(mut cache) = self.cache.write() {
             cache.remove(path);
         }
+        if let Ok(mut failed) = self.failed.write() {
+            failed.remove(path);
+        }
     }
 
     pub fn clear(&self) {
         if let Ok(mut cache) = self.cache.write() {
             cache.clear();
+        }
+        if let Ok(mut failed) = self.failed.write() {
+            failed.clear();
         }
     }
 
@@ -421,10 +479,11 @@ mod tests {
         let probe = MediaProbe::new("ffprobe-definitivno-ne-postoji", true);
         assert!(!probe.is_known(Path::new("/tmp/x.mkv")));
         assert_eq!(probe.probe(Path::new("/tmp/x.mkv")), None);
-        assert!(probe.is_known(Path::new("/tmp/x.mkv")), "i neuspjeh se pamti");
-        assert_eq!(probe.len(), 1);
-        probe.forget(Path::new("/tmp/x.mkv"));
+        assert!(probe.is_known(Path::new("/tmp/x.mkv")), "i neuspjeh se kratko pamti");
+        // Neuspjeh ne ulazi u glavni kes (posle TTL-a se proba ponovo).
         assert_eq!(probe.len(), 0);
+        probe.forget(Path::new("/tmp/x.mkv"));
+        assert!(!probe.is_known(Path::new("/tmp/x.mkv")));
     }
 
     #[test]

@@ -48,6 +48,5 @@ ffprobe_path = "ffprobe"
 # auto | none | nvenc | vaapi | qsv | videotoolbox | amf
 hw_accel = "auto"
 max_concurrent = 2
-buffer_secs = 30
 # ffprobe trajanje — treba za TimeSeekRange (seek po vremenu na Samsungu/Philipsu).
 probe_duration = true

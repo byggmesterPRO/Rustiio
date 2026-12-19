@@ -1,8 +1,10 @@
 <script>
-  // Bento kartica: povlačenje za redoslijed, povlačenje donjeg ruba za širinu,
-  // skupljanje klikom. Sve tri stvari se pamte (vidi lib/layout.svelte.js).
+  // Bento kartica: povlačenje za redoslijed (samo za hvataljku), povlačenje donjeg
+  // ruba za širinu, skupljanje klikom. Sve tri stvari se pamte (lib/layout.svelte.js).
+  import { onDestroy } from 'svelte'
   import { layout, move, setSpan, toggleCollapse, grid, effectiveSpan, stepUnits } from '../lib/layout.svelte.js'
   import { t } from '../lib/i18n.svelte.js'
+  import Icon from './Icon.svelte'
 
   let { id, title, span = 4, collapsed = false, children, actions } = $props()
 
@@ -16,6 +18,7 @@
     layout.dragging = id
     event.dataTransfer.effectAllowed = 'move'
     event.dataTransfer.setData('text/plain', id)
+    event.dataTransfer.setDragImage?.(event.currentTarget.closest('.card'), 12, 12)
   }
 
   function onDragOver(event) {
@@ -56,10 +59,20 @@
       resizing = false
       window.removeEventListener('pointermove', onMove)
       window.removeEventListener('pointerup', onUp)
+      window.removeEventListener('pointercancel', onUp)
+      window.removeEventListener('blur', onUp)
+      activeResizeCleanup = null
     }
+    activeResizeCleanup = onUp
     window.addEventListener('pointermove', onMove)
     window.addEventListener('pointerup', onUp)
+    window.addEventListener('pointercancel', onUp)
+    window.addEventListener('blur', onUp)
   }
+
+  // Povlacenje u toku ne sme da ostavi slusaoce viset i posle unmount-a.
+  let activeResizeCleanup = null
+  onDestroy(() => activeResizeCleanup?.())
 </script>
 
 <div
@@ -70,35 +83,45 @@
   class:over
   class:collapsed
   style="--span: {width}"
-  draggable="true"
-  ondragstart={onDragStart}
   ondragover={onDragOver}
   ondragleave={() => (over = false)}
   ondrop={onDrop}
   ondragend={() => (layout.dragging = null)}
 >
   <div class="card-head">
-    <span class="grip" aria-hidden="true">⣿</span>
+    <!-- Hvataljka je jedino mjesto koje povlači karticu; inače se označavanje teksta
+         pretvaralo u premještanje kartice. -->
+    <span
+      class="grip"
+      draggable="true"
+      ondragstart={onDragStart}
+      role="button"
+      tabindex="-1"
+      aria-label={t('card.move')}
+      title={t('card.move_hint')}
+    ><Icon name="grip" size={12} /></span>
     <span class="card-title">{title}</span>
     <span class="card-actions">
       {#if actions}{@render actions()}{/if}
-      <button class="btn ghost" title={t('card.collapse')} onclick={() => toggleCollapse(id)}>
-        {collapsed ? '▸' : '▾'}
-      </button>
+      <button
+        class="btn ghost"
+        aria-label={t('card.collapse')}
+        aria-expanded={!collapsed}
+        title={t('card.collapse')}
+        onclick={() => toggleCollapse(id)}
+      ><Icon name={collapsed ? 'chevron-right' : 'chevron-down'} size={14} /></button>
     </span>
   </div>
   <div class="card-body">{@render children()}</div>
-  <div
+  <button
     class="resize"
-    role="separator"
-    aria-orientation="horizontal"
-    aria-label={t('card.width')}
-    tabindex="0"
+    type="button"
+    aria-label={`${t('card.width')} (${span}/12)`}
     title={t('card.width_hint')}
     onpointerdown={startResize}
     onkeydown={(event) => {
-      if (event.key === 'ArrowLeft') setSpan(id, span - 1)
-      if (event.key === 'ArrowRight') setSpan(id, span + 1)
+      if (event.key === 'ArrowLeft') { event.preventDefault(); setSpan(id, span - 1) }
+      if (event.key === 'ArrowRight') { event.preventDefault(); setSpan(id, span + 1) }
     }}
-  >═</div>
+  ><i></i></button>
 </div>
