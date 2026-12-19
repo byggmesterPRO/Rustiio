@@ -3003,7 +3003,7 @@ dependencies = [
 
 [[package]]
 name = "rustiio-cds"
-version = "1.2.0"
+version = "1.3.0"
 dependencies = [
  "rustiio-core",
  "rustiio-library",
@@ -3013,7 +3013,7 @@ dependencies = [
 
 [[package]]
 name = "rustiio-core"
-version = "1.2.0"
+version = "1.3.0"
 dependencies = [
  "anyhow",
  "hostname",
@@ -3025,7 +3025,7 @@ dependencies = [
 
 [[package]]
 name = "rustiio-desktop"
-version = "1.2.0"
+version = "1.3.0"
 dependencies = [
  "anyhow",
  "rustiio-core",
@@ -3038,7 +3038,7 @@ dependencies = [
 
 [[package]]
 name = "rustiio-http"
-version = "1.2.0"
+version = "1.3.0"
 dependencies = [
  "anyhow",
  "axum",
@@ -3052,7 +3052,7 @@ dependencies = [
 
 [[package]]
 name = "rustiio-library"
-version = "1.2.0"
+version = "1.3.0"
 dependencies = [
  "notify",
  "rusqlite",
@@ -3065,7 +3065,7 @@ dependencies = [
 
 [[package]]
 name = "rustiio-profiles"
-version = "1.2.0"
+version = "1.3.0"
 dependencies = [
  "serde",
  "toml 0.8.23",
@@ -3074,7 +3074,7 @@ dependencies = [
 
 [[package]]
 name = "rustiio-server"
-version = "1.2.0"
+version = "1.3.0"
 dependencies = [
  "anyhow",
  "axum",
@@ -3107,7 +3107,7 @@ dependencies = [
 
 [[package]]
 name = "rustiio-ssdp"
-version = "1.2.0"
+version = "1.3.0"
 dependencies = [
  "anyhow",
  "httpdate",
@@ -3118,7 +3118,7 @@ dependencies = [
 
 [[package]]
 name = "rustiio-transcode"
-version = "1.2.0"
+version = "1.3.0"
 dependencies = [
  "anyhow",
  "rustiio-core",
@@ -3132,7 +3132,7 @@ dependencies = [
 
 [[package]]
 name = "rustiio-upnp"
-version = "1.2.0"
+version = "1.3.0"
 dependencies = [
  "anyhow",
  "percent-encoding",
