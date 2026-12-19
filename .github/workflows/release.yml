@@ -77,10 +77,12 @@ jobs:
                 if [ "$RUNNER_OS" = "Windows" ]; then
                   # windows-latest vise nema `unzip` u Git Bash-u; Expand-Archive
                   # raspakuje u podmapu, pa ffmpeg.exe/ffprobe.exe vadimo iz nje.
+                  # Expand-Archive zahteva `.zip` ekstenziju, pa `pak` kopiramo u `pak.zip`.
                   rm -rf .rask
-                  powershell.exe -NoProfile -Command "Expand-Archive -LiteralPath 'pak' -DestinationPath '.rask' -Force"
+                  cp pak pak.zip
+                  powershell.exe -NoProfile -Command "Expand-Archive -LiteralPath 'pak.zip' -DestinationPath '.rask' -Force"
                   find .rask -type f \( -name 'ffmpeg.exe' -o -name 'ffprobe.exe' \) -exec cp -f {} . \;
-                  rm -rf .rask
+                  rm -rf .rask pak.zip
                 else
                   unzip -j -o pak >/dev/null
                 fi
