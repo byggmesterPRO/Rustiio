@@ -2746,12 +2746,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d55d956fa96f5ec02be2e13af0e20391a5aa83d6a074e3ad368959d0fab299ea"
 
 [[package]]
-name = "qrcode"
-version = "0.14.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d68782463e408eb1e668cf6152704bd856c78c5b6417adaee3203d8f4c1fc9ec"
-
-[[package]]
 name = "quick-xml"
 version = "0.38.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3009,7 +3003,7 @@ dependencies = [
 
 [[package]]
 name = "rustiio-cds"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "rustiio-core",
  "rustiio-library",
@@ -3019,12 +3013,11 @@ dependencies = [
 
 [[package]]
 name = "rustiio-core"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "anyhow",
  "hostname",
  "serde",
- "sha2 0.10.9",
  "toml 0.8.23",
  "tracing",
  "uuid",
@@ -3032,7 +3025,7 @@ dependencies = [
 
 [[package]]
 name = "rustiio-desktop"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "anyhow",
  "rustiio-core",
@@ -3045,7 +3038,7 @@ dependencies = [
 
 [[package]]
 name = "rustiio-http"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "anyhow",
  "axum",
@@ -3059,7 +3052,7 @@ dependencies = [
 
 [[package]]
 name = "rustiio-library"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "notify",
  "rusqlite",
@@ -3072,17 +3065,16 @@ dependencies = [
 
 [[package]]
 name = "rustiio-profiles"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "serde",
- "serde_json",
  "toml 0.8.23",
  "tracing",
 ]
 
 [[package]]
 name = "rustiio-server"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "anyhow",
  "axum",
@@ -3091,7 +3083,6 @@ dependencies = [
  "image",
  "mime_guess",
  "percent-encoding",
- "qrcode",
  "rust-embed",
  "rustiio-cds",
  "rustiio-core",
@@ -3116,11 +3107,10 @@ dependencies = [
 
 [[package]]
 name = "rustiio-ssdp"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "anyhow",
  "httpdate",
- "rustiio-core",
  "socket2 0.5.10",
  "tokio",
  "tracing",
@@ -3128,7 +3118,7 @@ dependencies = [
 
 [[package]]
 name = "rustiio-transcode"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "anyhow",
  "rustiio-core",
@@ -3142,7 +3132,7 @@ dependencies = [
 
 [[package]]
 name = "rustiio-upnp"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "anyhow",
  "percent-encoding",
