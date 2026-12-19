@@ -20,15 +20,16 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          # evermeet.cx je ukinuo download API (410 Gone), pa macOS static buildovi
+          # dolaze s ffmpeg.martin-riedl.de (zip sadrži jedan fajl: `ffmpeg`/`ffprobe`).
           - os: macos-latest
             target: aarch64-apple-darwin
-            ffmpeg_url: https://evermeet.cx/ffmpeg/getrelease/zip
-            # `/ffprobe/getrelease/zip` vraća **ffmpeg** (provjereno md5-om) — pravi put je ovaj.
-            ffprobe_url: https://evermeet.cx/ffmpeg/getrelease/ffprobe/zip
+            ffmpeg_url: https://ffmpeg.martin-riedl.de/redirect/latest/macos/arm64/release/ffmpeg.zip
+            ffprobe_url: https://ffmpeg.martin-riedl.de/redirect/latest/macos/arm64/release/ffprobe.zip
           - os: macos-latest
             target: x86_64-apple-darwin
-            ffmpeg_url: https://evermeet.cx/ffmpeg/getrelease/zip
-            ffprobe_url: https://evermeet.cx/ffmpeg/getrelease/ffprobe/zip
+            ffmpeg_url: https://ffmpeg.martin-riedl.de/redirect/latest/macos/amd64/release/ffmpeg.zip
+            ffprobe_url: https://ffmpeg.martin-riedl.de/redirect/latest/macos/amd64/release/ffprobe.zip
           - os: ubuntu-22.04
             target: x86_64-unknown-linux-gnu
             ffmpeg_url: https://johnvansickle.com/ffmpeg/releases/ffmpeg-release-amd64-static.tar.xz
@@ -71,10 +72,19 @@ jobs:
             url="$1"; ime="$2"
             curl -L --fail --retry 3 -o pak "$url"
             case "$url" in
-              # Pazi: evermeet put završava na `/zip`, ne na `.zip` — uzorak `*.zip` ga
-              # promaši, pa se tar prepoznaje po nastavku, a sve ostalo je zip.
               *.tar.xz) tar -xf pak --strip-components=1 --wildcards "*/$ime" ;;
-              *)        unzip -j -o pak >/dev/null ;;
+              *)
+                if [ "$RUNNER_OS" = "Windows" ]; then
+                  # windows-latest vise nema `unzip` u Git Bash-u; Expand-Archive
+                  # raspakuje u podmapu, pa ffmpeg.exe/ffprobe.exe vadimo iz nje.
+                  rm -rf .rask
+                  powershell.exe -NoProfile -Command "Expand-Archive -LiteralPath 'pak' -DestinationPath '.rask' -Force"
+                  find .rask -type f \( -name 'ffmpeg.exe' -o -name 'ffprobe.exe' \) -exec cp -f {} . \;
+                  rm -rf .rask
+                else
+                  unzip -j -o pak >/dev/null
+                fi
+                ;;
             esac
             rm -f pak
           }
