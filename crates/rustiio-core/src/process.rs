@@ -8,9 +8,22 @@ use std::io::Read;
 use std::process::{Command, Output, Stdio};
 use std::time::{Duration, Instant};
 
+#[cfg(unix)]
+unsafe extern "C" {
+    fn kill(pid: i32, sig: i32) -> i32;
+}
+
 /// Pokreni `Command` i cekaj najvise `rok`; prekoracenje ubija proces.
 pub fn izvrsi(cmd: &mut Command, rok: Duration) -> Option<Output> {
     cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    // Na unixu proces ide u svoju grupu pa se na isteku rok ubije CELA grupa:
+    // `sh -c "sleep 30"` na Linuxu ostavlja `sleep` da drzi pipe otvoren i
+    // cekanje na citaoce bi visilo do kraja `sleep`-a.
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        cmd.process_group(0);
+    }
     let mut child = cmd.spawn().ok()?;
     let stdout = child.stdout.take();
     let stderr = child.stderr.take();
@@ -35,6 +48,16 @@ pub fn izvrsi(cmd: &mut Command, rok: Duration) -> Option<Output> {
             Ok(Some(status)) => break Some(status),
             Ok(None) => {
                 if pocetak.elapsed() > rok {
+                    #[cfg(unix)]
+                    {
+                        let pid = child.id();
+                        // Negativan pid = procesna grupa (dijete koje je naslijedilo pipe).
+                        if pid != 0 {
+                            unsafe {
+                                kill(-(pid as i32), 9);
+                            }
+                        }
+                    }
                     let _ = child.kill();
                     let _ = child.wait();
                     break None;
