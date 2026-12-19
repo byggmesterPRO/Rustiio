@@ -189,10 +189,11 @@
 <style>
   .scan {
     margin-top: 1rem;
-    border: 1px solid var(--border, #2a2f3a);
-    border-radius: 12px;
-    padding: 0.9rem 1rem;
-    background: color-mix(in srgb, var(--card, #14171d) 88%, transparent);
+    border: 1px solid rgba(255, 255, 255, 0.035);
+    border-radius: 20px;
+    padding: 1rem 1.1rem;
+    background: #1c1f24;
+    box-shadow: inset 4px 4px 10px rgba(0, 0, 0, 0.38), inset -3px -3px 9px rgba(255, 255, 255, 0.028);
   }
   .vrh {
     display: flex;
@@ -215,18 +216,20 @@
     gap: 0.5rem;
   }
   button {
-    border: 1px solid var(--border, #2a2f3a);
-    background: transparent;
+    border: 1px solid rgba(255, 255, 255, 0.04);
+    background: linear-gradient(145deg, #272b32, #202329);
+    box-shadow: 4px 4px 10px rgba(0, 0, 0, 0.32), -3px -3px 8px rgba(255, 255, 255, 0.025);
     color: inherit;
-    border-radius: 8px;
-    padding: 0.45rem 0.8rem;
+    border-radius: 999px;
+    padding: 0.5rem 0.95rem;
     cursor: pointer;
     font: inherit;
   }
   button.glavni {
-    background: #e5e5e5;
-    border-color: #e5e5e5;
-    color: #05130a;
+    background: linear-gradient(140deg, #ff7d57, #ff4f2e);
+    border-color: rgba(255, 255, 255, 0.12);
+    box-shadow: 0 9px 22px -8px rgba(255, 90, 54, 0.6), inset 0 1px 0 rgba(255, 255, 255, 0.22);
+    color: #fff8f5;
     font-weight: 600;
   }
   button:disabled {
@@ -240,9 +243,10 @@
     margin: 0.8rem 0;
   }
   .kutija {
-    border: 1px solid var(--border, #2a2f3a);
-    border-radius: 10px;
-    padding: 0.6rem 0.7rem;
+    border: 1px solid rgba(255, 255, 255, 0.035);
+    border-radius: 14px;
+    padding: 0.7rem 0.8rem;
+    background: rgba(255, 255, 255, 0.015);
     display: flex;
     flex-direction: column;
     gap: 0.15rem;
@@ -277,8 +281,8 @@
     padding: 0.2rem 0.4rem;
   }
   .enkoderi td {
-    padding: 0.25rem 0.4rem;
-    border-top: 1px solid var(--border, #2a2f3a);
+    padding: 0.3rem 0.45rem;
+    border-top: 1px solid rgba(255, 255, 255, 0.045);
   }
   .enkoderi tr.ne {
     opacity: 0.45;
@@ -287,8 +291,9 @@
     display: inline-block;
     width: 110px;
     height: 8px;
-    border-radius: 6px;
-    background: color-mix(in srgb, var(--border, #2a2f3a) 70%, transparent);
+    border-radius: 999px;
+    background: #181b20;
+    box-shadow: inset 2px 2px 5px rgba(0, 0, 0, 0.5);
     overflow: hidden;
     vertical-align: middle;
     margin-right: 0.4rem;
@@ -296,7 +301,9 @@
   .traka i {
     display: block;
     height: 100%;
-    background: linear-gradient(90deg, #d4d4d8, #fafafa);
+    border-radius: 999px;
+    background: linear-gradient(90deg, #ff8a5f, #ff4f2e);
+    box-shadow: 0 0 8px rgba(255, 90, 54, 0.45);
   }
   .nacin {
     display: flex;
@@ -310,26 +317,28 @@
     align-items: center;
     gap: 0.3rem;
     font-size: 0.85rem;
-    border: 1px solid var(--border, #2a2f3a);
+    border: 1px solid rgba(255, 255, 255, 0.045);
     border-radius: 999px;
-    padding: 0.25rem 0.65rem;
+    padding: 0.3rem 0.75rem;
+    background: #1f2228;
     cursor: pointer;
   }
   .nacin label.odabran {
-    border-color: #e5e5e5;
-    color: #fafafa;
+    border-color: rgba(255, 90, 54, 0.6);
+    color: var(--text, #f2f4f8);
+    box-shadow: 0 0 0 1px rgba(255, 90, 54, 0.25);
   }
   .nacin input {
-    accent-color: #e5e5e5;
+    accent-color: var(--accent, #ff5a36);
   }
   .preporuka,
   .prazno {
     font-size: 0.85rem;
   }
   .greska {
-    color: #f87171;
+    color: var(--err, #ff6b7a);
   }
   .uspjeh {
-    color: #fafafa;
+    color: var(--text, #f2f4f8);
   }
 </style>

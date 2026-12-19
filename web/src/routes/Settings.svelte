@@ -346,29 +346,31 @@
     display: flex;
     align-items: center;
     gap: 7px;
-    border: 1px solid var(--line);
-    background: var(--surface);
-    color: inherit;
+    border: 1px solid rgba(255, 255, 255, 0.04);
+    background: linear-gradient(145deg, #272b32, #202329);
+    color: var(--dim);
     font: inherit;
     font-size: 0.9rem;
     border-radius: 999px;
-    padding: 0.4rem 0.85rem;
+    padding: 0.5rem 1rem;
     cursor: pointer;
-    transition: border-color 0.15s ease, background 0.15s ease, color 0.15s ease;
+    box-shadow: 4px 4px 10px rgba(0, 0, 0, 0.3), -3px -3px 8px rgba(255, 255, 255, 0.024);
+    transition: border-color 0.15s ease, background 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
   }
   .tab:hover {
-    border-color: var(--line-strong);
-    background: var(--surface-2);
+    border-color: rgba(255, 255, 255, 0.1);
+    color: var(--text);
   }
   .tab:focus-visible {
     outline: 2px solid var(--accent);
     outline-offset: 2px;
   }
   .tab.active {
-    border-color: color-mix(in srgb, var(--accent) 45%, transparent);
-    background: color-mix(in srgb, var(--accent) 12%, transparent);
-    color: var(--text);
-    font-weight: 600;
+    border-color: rgba(255, 90, 54, 0.55);
+    background: linear-gradient(140deg, #ff7d57, #ff4f2e);
+    color: #fff8f5;
+    font-weight: 620;
+    box-shadow: 0 9px 20px -8px rgba(255, 90, 54, 0.6), inset 0 1px 0 rgba(255, 255, 255, 0.22);
   }
   .tab svg {
     opacity: 0.75;

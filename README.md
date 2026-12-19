@@ -13,6 +13,16 @@ to the binary.
 Nothing about a particular client is compiled into the code: what a device can play lives
 in a profile file you can read, edit, replace and generate.
 
+## Screenshots
+
+| Overview | Library |
+|---|---|
+| ![Overview](docs/screenshots/overview.png) | ![Library](docs/screenshots/library.png) |
+
+| Devices | Settings |
+|---|---|
+| ![Devices](docs/screenshots/devices.png) | ![Settings](docs/screenshots/settings.png) |
+
 ## Why it exists
 
 Most media servers accumulate device quirks in source code — an `if` for one vendor's MIME
