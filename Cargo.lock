@@ -1288,7 +1288,6 @@ dependencies = [
  "anyhow",
  "hostname",
  "serde",
- "sha2 0.10.9",
  "toml",
  "tracing",
  "uuid",
@@ -1326,7 +1325,6 @@ name = "rustiio-profiles"
 version = "1.1.0"
 dependencies = [
  "serde",
- "serde_json",
  "toml",
  "tracing",
 ]

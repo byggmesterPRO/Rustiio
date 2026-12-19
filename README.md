@@ -1,5 +1,9 @@
 # Rustiio
 
+[![CI](https://github.com/fvaha/Rustiio/actions/workflows/ci.yml/badge.svg)](https://github.com/fvaha/Rustiio/actions/workflows/ci.yml)
+[![License: GPL v3](https://img.shields.io/badge/license-GPL--3.0-blue.svg)](LICENSE)
+[![Rust 1.85+](https://img.shields.io/badge/rust-1.85%2B-orange.svg)](Cargo.toml)
+
 A DLNA/UPnP media server written in Rust. It turns a folder tree into a Digital Media
 Server that TVs, consoles, phones, VLC and Kodi can browse and play from — shipped as a
 single binary with the web UI embedded, an optional desktop app, per-device TOML profiles
@@ -53,7 +57,8 @@ dependencies, and the same interface in the browser and in the desktop app.
 - Correct `Content-Type`, `transferMode.dlna.org`, `contentFeatures.dlna.org` and
   `Content-Length` behaviour for both progressive files and live transcode streams
 - Endpoints: `/res/{id}` for media, `/sub/{id}/{filename}` for subtitles,
-  `/tr/{id}` for a transcoded or remuxed stream
+  `/tr/{id}` for a transcoded or remuxed stream, plus artwork and episode stills
+  (`/art/{id}`, `/still/{id}`, `/folderart/{id}`, `/collage/{id}`)
 
 **Per-device profiles**
 
@@ -334,7 +339,7 @@ curl -X POST localhost:8200/api/profiles/reload
 ## Development
 
 ```bash
-cargo test --all                          # 348 unit and integration tests
+cargo test --all                          # unit and integration tests
 cargo fmt --all -- --check
 cargo clippy --all-targets -- -D warnings
 
@@ -352,7 +357,7 @@ cover it — build it separately (see above).
 
 ## Roadmap
 
-`PLAN.md` holds the detailed development plan. The open items, in short:
+The open items, in short:
 
 - **Profiles**: cover and verify more device classes, and generate a profile from a
   device's own requests without leaving the UI

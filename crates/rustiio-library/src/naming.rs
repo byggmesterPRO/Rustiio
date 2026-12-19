@@ -290,10 +290,7 @@ fn is_junk(token: &str) -> bool {
     // `DDP5`, `DD+5`, `EAC35` i slične slijepljene oznake zvuka.
     let stripped: String = lower.chars().filter(|ch| ch.is_ascii_alphabetic()).collect();
     let audio = ["ddp", "dd", "eac", "dts", "aac", "ac", "truehd"];
-    if audio.contains(&stripped.as_str()) && lower.chars().any(|ch| ch.is_ascii_digit()) {
-        return true;
-    }
-    false
+    audio.contains(&stripped.as_str()) && lower.chars().any(|ch| ch.is_ascii_digit())
 }
 
 /// Skini `[EZTVx.to]`, `(1080p)` i slične zagrade.

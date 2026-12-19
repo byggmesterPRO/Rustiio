@@ -22,7 +22,6 @@ rustiio-transcode = { path = "crates/rustiio-transcode" }
 rustiio-server = { path = "crates/rustiio-server" }
 
 anyhow = "1"
-thiserror = "2"
 tokio = { version = "1", features = [
     "rt-multi-thread",
     "macros",
@@ -37,7 +36,6 @@ tokio-util = { version = "0.7", features = ["io"] }
 axum = "0.8"
 axum-server = { version = "0.7", features = ["tls-rustls"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
-tower = "0.5"
 tower-http = { version = "0.6", features = ["cors", "trace"] }
 futures-core = "0.3"
 serde = { version = "1", features = ["derive"] }
