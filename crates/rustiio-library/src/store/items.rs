@@ -61,10 +61,10 @@ impl ScanItem {
 /// Kad je u katalogu roditelj izmišljen (serija/sezona koju smo složili), on nema putanju —
 /// tada uzimamo pravu mapu u kojoj datoteka leži, da baza ne ostane bez roditelja.
 fn parent_path(catalog: &Catalog, node: &Node) -> Option<PathBuf> {
-    if let Some(parent) = catalog.get(&node.parent_id) {
-        if !parent.path.as_os_str().is_empty() {
-            return Some(parent.path.clone());
-        }
+    if let Some(parent) = catalog.get(&node.parent_id)
+        && !parent.path.as_os_str().is_empty()
+    {
+        return Some(parent.path.clone());
     }
     node.path.parent().map(|dir| dir.to_path_buf())
 }

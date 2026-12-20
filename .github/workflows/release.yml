@@ -20,28 +20,38 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # evermeet.cx je ukinuo download API (410 Gone), pa macOS static buildovi
-          # dolaze s ffmpeg.martin-riedl.de (zip sadrži jedan fajl: `ffmpeg`/`ffprobe`).
+          # ffmpeg/ffprobe: pinovani static buildovi + SHA-256. macOS i Linux dolaze
+          # sa eugeneware/ffmpeg-static b6.1.1 (gzip po binariju, bez Rust biblioteka
+          # u sebi — buildmatch check na Rustyardu poredi crate-ove u programima sa
+          # Cargo.lock-om, a buildovi sa librav1e nose Rust crate putanje).
           - os: macos-latest
             target: aarch64-apple-darwin
-            ffmpeg_url: https://ffmpeg.martin-riedl.de/redirect/latest/macos/arm64/release/ffmpeg.zip
-            ffprobe_url: https://ffmpeg.martin-riedl.de/redirect/latest/macos/arm64/release/ffprobe.zip
+            ffmpeg_url: https://github.com/eugeneware/ffmpeg-static/releases/download/b6.1.1/ffmpeg-darwin-arm64.gz
+            ffmpeg_sha256: 8923876afa8db5585022d7860ec7e589af192f441c56793971276d450ed3bbfa
+            ffprobe_url: https://github.com/eugeneware/ffmpeg-static/releases/download/b6.1.1/ffprobe-darwin-arm64.gz
+            ffprobe_sha256: d986a8ec7b030899fe66a8a288ed809a3543338705a3ce178cfb85869c5d80be
           - os: macos-latest
             target: x86_64-apple-darwin
-            ffmpeg_url: https://ffmpeg.martin-riedl.de/redirect/latest/macos/amd64/release/ffmpeg.zip
-            ffprobe_url: https://ffmpeg.martin-riedl.de/redirect/latest/macos/amd64/release/ffprobe.zip
+            ffmpeg_url: https://github.com/eugeneware/ffmpeg-static/releases/download/b6.1.1/ffmpeg-darwin-x64.gz
+            ffmpeg_sha256: 929b375c1182d956c51f7ac25e0b2b0411fb01f6f407aa15c9758efeb4242106
+            ffprobe_url: https://github.com/eugeneware/ffmpeg-static/releases/download/b6.1.1/ffprobe-darwin-x64.gz
+            ffprobe_sha256: d4da574d6e2e197bd259b47d69cf262df9e312af24ad960444f6d806d3d4c186
           - os: ubuntu-22.04
             target: x86_64-unknown-linux-gnu
-            ffmpeg_url: https://johnvansickle.com/ffmpeg/releases/ffmpeg-release-amd64-static.tar.xz
-            # Isti tar sadrži i ffprobe (i ffmpeg); ffprobe_url NIJE smio ostati prazan.
-            ffprobe_url: https://johnvansickle.com/ffmpeg/releases/ffmpeg-release-amd64-static.tar.xz
-          # Windows build: pre nego sto se ovo izdanje objavi, odraditi TODO u
-          # apps/rustiio/src/cmd/service/windows.rs (Windows SCM dispatcher:
-          # StartServiceCtrlDispatcherW + ServiceMain), inace `sc start` puca 1053.
+            ffmpeg_url: https://github.com/eugeneware/ffmpeg-static/releases/download/b6.1.1/ffmpeg-linux-x64.gz
+            ffmpeg_sha256: bfe8a8fc511530457b528c48d77b5737527b504a3797a9bc4866aeca69c2dffa
+            ffprobe_url: https://github.com/eugeneware/ffmpeg-static/releases/download/b6.1.1/ffprobe-linux-x64.gz
+            ffprobe_sha256: 25d9b6ccb05e3d9de9e04e31e2506d8dd7f9f0418981965ac6df12e8d3afd067
+          # Windows: gyan essentials 9.1, pinovana verzija (jedan zip nosi i ffmpeg.exe
+          # i ffprobe.exe; zato su iste putanje i isti SHA-256 za oba).
+          # TODO za Windows build: apps/rustiio/src/cmd/service/windows.rs (SCM
+          # dispatcher, `sc start` inace puca 1053).
           - os: windows-latest
             target: x86_64-pc-windows-msvc
-            ffmpeg_url: https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip
-            ffprobe_url: https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip
+            ffmpeg_url: https://www.gyan.dev/ffmpeg/builds/packages/ffmpeg-9.1-essentials_build.zip
+            ffmpeg_sha256: b9bbbb3acece000cbeec994f856649354e52c773807841e78908374b24d658fd
+            ffprobe_url: https://www.gyan.dev/ffmpeg/builds/packages/ffmpeg-9.1-essentials_build.zip
+            ffprobe_sha256: b9bbbb3acece000cbeec994f856649354e52c773807841e78908374b24d658fd
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -68,11 +78,26 @@ jobs:
           mkdir -p apps/rustiio-desktop/binaries
           cd apps/rustiio-desktop/binaries
 
+          provera() {
+            fajl="$1"; ocekivani="$2"
+            if command -v sha256sum >/dev/null 2>&1; then
+              stvarni=$(sha256sum "$fajl" | awk '{print $1}')
+            else
+              stvarni=$(shasum -a 256 "$fajl" | awk '{print $1}')
+            fi
+            if [ "$stvarni" != "$ocekivani" ]; then
+              echo "GREŠKA: SHA-256 za $fajl se ne poklapa ($stvarni != $ocekivani)"
+              exit 1
+            fi
+          }
+
           preuzmi() {
-            url="$1"; ime="$2"
+            url="$1"; ime="$2"; ocekivani="$3"
             curl -L --fail --retry 3 -o pak "$url"
+            provera pak "$ocekivani"
             case "$url" in
               *.tar.xz) tar -xf pak --strip-components=1 --wildcards "*/$ime" ;;
+              *.gz) gzip -dc pak > "$ime" ;;
               *)
                 if [ "$RUNNER_OS" = "Windows" ]; then
                   # windows-latest vise nema `unzip` u Git Bash-u; Expand-Archive
@@ -94,9 +119,11 @@ jobs:
           case "${{ matrix.os }}" in windows-*) suf=".exe" ;; *) suf="" ;; esac
           target="${{ matrix.target }}"
 
-          preuzmi "${{ matrix.ffmpeg_url }}" ffmpeg
+          preuzmi "${{ matrix.ffmpeg_url }}" ffmpeg "${{ matrix.ffmpeg_sha256 }}"
           # Windowsov gyan zip nosi i ffprobe.exe (109 MB) — bez ovoga se skida dvaput.
-          if [ ! -f "ffprobe$suf" ]; then preuzmi "${{ matrix.ffprobe_url }}" ffprobe; fi
+          if [ ! -f "ffprobe$suf" ]; then
+            preuzmi "${{ matrix.ffprobe_url }}" ffprobe "${{ matrix.ffprobe_sha256 }}"
+          fi
 
           mv "ffmpeg$suf" "ffmpeg-$target$suf"
           mv "ffprobe$suf" "ffprobe-$target$suf"

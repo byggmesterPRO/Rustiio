@@ -91,12 +91,12 @@ impl Capture {
     pub fn note_stream(&self, identity: &DeviceIdentity, object_id: &str) {
         let key = identity.key();
         let Ok(mut devices) = self.devices.lock() else { return };
-        if let Some(record) = devices.get_mut(&key) {
-            if !record.streams.iter().any(|seen| seen == object_id) {
-                record.streams.push(object_id.to_string());
-                if record.streams.len() > 50 {
-                    record.streams.remove(0);
-                }
+        if let Some(record) = devices.get_mut(&key)
+            && !record.streams.iter().any(|seen| seen == object_id)
+        {
+            record.streams.push(object_id.to_string());
+            if record.streams.len() > 50 {
+                record.streams.remove(0);
             }
         }
     }

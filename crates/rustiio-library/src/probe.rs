@@ -29,10 +29,10 @@ impl DurationProbe {
         if !self.enabled {
             return None;
         }
-        if let Ok(cache) = self.cache.lock() {
-            if let Some(hit) = cache.get(path) {
-                return *hit;
-            }
+        if let Ok(cache) = self.cache.lock()
+            && let Some(hit) = cache.get(path)
+        {
+            return *hit;
         }
 
         let result = run_ffprobe(&self.program, path);

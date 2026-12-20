@@ -3,9 +3,9 @@ resolver = "3"
 members = ["crates/*", "apps/rustiio"]
 
 [workspace.package]
-version = "1.3.0"
+version = "1.3.1"
 edition = "2024"
-rust-version = "1.85"
+rust-version = "1.89"
 license = "GPL-3.0-only"
 authors = ["vaha"]
 repository = "https://github.com/fvaha/rustiio"
@@ -44,7 +44,7 @@ toml = "0.8"
 clap = { version = "4", features = ["derive", "env"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
-quick-xml = "0.38"
+quick-xml = "0.42"
 sha2 = "0.10"
 socket2 = { version = "0.5", features = ["all"] }
 uuid = { version = "1", features = ["v4"] }

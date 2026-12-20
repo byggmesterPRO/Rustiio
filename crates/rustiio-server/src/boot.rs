@@ -87,7 +87,9 @@ impl Booted {
         let Some(listener) = self.listener.take() else {
             anyhow::bail!("server je već poslužen");
         };
-        // Rustls bez odabranog kripto providera paničari; `ring` je dovoljan.
+        // Rustls bez odabranog kripto providera paničari; `ring` je izabran u
+        // Cargo.toml (bez aws-lc-rs C build-a), pa je deprecation namerno prihvaćen.
+        #[allow(deprecated)]
         let _ = rustls::crypto::ring::default_provider().install_default();
         // Web sučelje i na HTTPS-u: preglednik na HTTP-u piše "not secure".
         // Televizor ostaje na HTTP-u — DLNA ne zna za TLS.

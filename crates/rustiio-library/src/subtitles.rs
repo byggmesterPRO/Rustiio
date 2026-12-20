@@ -123,10 +123,10 @@ pub fn parse_tokens(repak: &str) -> (Option<String>, bool, bool) {
             // Tehnicki repak (`1080p`, `x265`) nije jezik i ne smije proci kao oznaka.
             _ if je_detalj_kvalitete(&dio) => {}
             _ => {
-                if jezik.is_none() {
-                    if let Some(kod) = language_code(&dio) {
-                        jezik = Some(kod);
-                    }
+                if jezik.is_none()
+                    && let Some(kod) = language_code(&dio)
+                {
+                    jezik = Some(kod);
                 }
             }
         }

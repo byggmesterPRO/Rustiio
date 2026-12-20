@@ -377,11 +377,12 @@ fn video_supported(media: &MediaInfo, profile: &Profile, reasons: &mut Vec<Strin
         ));
         ok = false;
     }
-    if let (Some(bitrate), max) = (video.bitrate_kbps, profile.video.max_bitrate_kbps) {
-        if max > 0 && bitrate > max {
-            reasons.push(format!("bitrate {bitrate} kbps prelazi profil ({max} kbps)"));
-            ok = false;
-        }
+    if let (Some(bitrate), max) = (video.bitrate_kbps, profile.video.max_bitrate_kbps)
+        && max > 0
+        && bitrate > max
+    {
+        reasons.push(format!("bitrate {bitrate} kbps prelazi profil ({max} kbps)"));
+        ok = false;
     }
     // Dubina boje: HEVC Main 10 (`yuv420p10le`) ne otvara nijedan TV koji zna
     // samo 8-bit, a kodek je isti (`hevc`) pa ga sam popis kodeka ne uhvati.

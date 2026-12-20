@@ -27,10 +27,10 @@ pub fn parse_time_seek(header: &str) -> Option<TimeSeek> {
     let (start_raw, end_raw) = value.split_once('-')?;
     let start_ms = parse_npt_time(start_raw)?;
     let end_ms = if end_raw.trim().is_empty() { None } else { Some(parse_npt_time(end_raw)?) };
-    if let Some(end) = end_ms {
-        if end < start_ms {
-            return None;
-        }
+    if let Some(end) = end_ms
+        && end < start_ms
+    {
+        return None;
     }
     Some(TimeSeek { start_ms, end_ms })
 }

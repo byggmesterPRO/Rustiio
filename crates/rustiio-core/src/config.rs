@@ -366,15 +366,15 @@ pub fn config_dir() -> PathBuf {
     if let Ok(dir) = std::env::var("RUSTIIO_CONFIG_DIR") {
         return PathBuf::from(dir);
     }
-    if cfg!(target_os = "windows") {
-        if let Ok(appdata) = std::env::var("APPDATA") {
-            return PathBuf::from(appdata).join("Rustiio");
-        }
+    if cfg!(target_os = "windows")
+        && let Ok(appdata) = std::env::var("APPDATA")
+    {
+        return PathBuf::from(appdata).join("Rustiio");
     }
-    if cfg!(target_os = "macos") {
-        if let Some(home) = home_dir() {
-            return home.join("Library/Application Support/Rustiio");
-        }
+    if cfg!(target_os = "macos")
+        && let Some(home) = home_dir()
+    {
+        return home.join("Library/Application Support/Rustiio");
     }
     if let Ok(xdg) = std::env::var("XDG_CONFIG_HOME") {
         return PathBuf::from(xdg).join("rustiio");

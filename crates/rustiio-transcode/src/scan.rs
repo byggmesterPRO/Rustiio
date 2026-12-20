@@ -132,10 +132,10 @@ pub fn tool_candidates(name: &str, configured: &str) -> Vec<ToolCandidate> {
         });
     };
 
-    if let Ok(exe) = std::env::current_exe() {
-        if let Some(dir) = exe.parent() {
-            dodaj(dir.join(name), "priložen uz program", true);
-        }
+    if let Ok(exe) = std::env::current_exe()
+        && let Some(dir) = exe.parent()
+    {
+        dodaj(dir.join(name), "priložen uz program", true);
     }
     if !configured.trim().is_empty() {
         dodaj(PathBuf::from(configured), "postavka", false);
@@ -229,22 +229,22 @@ pub fn gpu_info(ffmpeg_path: &str) -> Vec<GpuInfo> {
     let mut out = Vec::new();
     let mut naredba = Command::new("nvidia-smi");
     naredba.args(["--query-gpu=name,memory.total", "--format=csv,noheader"]);
-    if let Some(output) = rustiio_core::process::izvrsi(&mut naredba, std::time::Duration::from_secs(5)) {
-        if output.status.success() {
-            for line in String::from_utf8_lossy(&output.stdout).lines() {
-                let mut dijelovi = line.split(',').map(|value| value.trim());
-                let name = dijelovi.next().unwrap_or("NVIDIA GPU").to_string();
-                let memory = dijelovi
-                    .next()
-                    .and_then(|value| value.split_whitespace().next())
-                    .and_then(|value| value.parse::<u32>().ok());
-                out.push(GpuInfo {
-                    name,
-                    kind: HwAccel::Nvenc,
-                    memory_mb: memory,
-                    note: "NVENC/NVDEC".to_string(),
-                });
-            }
+    if let Some(output) = rustiio_core::process::izvrsi(&mut naredba, std::time::Duration::from_secs(5))
+        && output.status.success()
+    {
+        for line in String::from_utf8_lossy(&output.stdout).lines() {
+            let mut dijelovi = line.split(',').map(|value| value.trim());
+            let name = dijelovi.next().unwrap_or("NVIDIA GPU").to_string();
+            let memory = dijelovi
+                .next()
+                .and_then(|value| value.split_whitespace().next())
+                .and_then(|value| value.parse::<u32>().ok());
+            out.push(GpuInfo {
+                name,
+                kind: HwAccel::Nvenc,
+                memory_mb: memory,
+                note: "NVENC/NVDEC".to_string(),
+            });
         }
     }
     if let Ok(entries) = std::fs::read_dir("/dev/dri") {

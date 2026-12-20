@@ -163,10 +163,10 @@ pub fn wikipedia_poster(agent: &ureq::Agent, query: &Query) -> Option<Found> {
         exact.insert(1, format!("{} (film)", query.title));
     }
     for title in exact {
-        if let Some(json) = get_text(agent, &wikipedia_url(&title)) {
-            if let Some(image) = wikipedia_image(&json) {
-                return download(agent, Source::Wikipedia, &image);
-            }
+        if let Some(json) = get_text(agent, &wikipedia_url(&title))
+            && let Some(image) = wikipedia_image(&json)
+        {
+            return download(agent, Source::Wikipedia, &image);
         }
     }
 

@@ -319,11 +319,11 @@ fn pokreni_radnika(state: AppState) {
                 _ => obradi(&state, &id, &izlaz).await,
             };
 
-            if let Ok(mut r) = red().lock() {
-                if let Some(p) = r.iter_mut().find(|p| p.id == id && p.vrsta == vrsta) {
-                    p.state = novo_stanje;
-                    p.message = poruka;
-                }
+            if let Ok(mut r) = red().lock()
+                && let Some(p) = r.iter_mut().find(|p| p.id == id && p.vrsta == vrsta)
+            {
+                p.state = novo_stanje;
+                p.message = poruka;
             }
 
             // 3) knjiznica odmah vidi promjenu

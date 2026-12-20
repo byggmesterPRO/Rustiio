@@ -265,10 +265,10 @@ pub fn node_to_object(node: &Node, catalog: &Catalog, options: &BrowseOptions<'_
         let mut object = Object::container(&node.id, &node.parent_id, &node.title, child_count);
         // Poster i za mape: serija, sezona i mapa s filmovima inace na TV-u ostaje
         // prazna plocica (ranije se `return` dogodio prije prikacivanja slike).
-        if let Some(art) = options.art {
-            if let Some(url) = art.art_url(&node.id) {
-                object = object.with_album_art(&url);
-            }
+        if let Some(art) = options.art
+            && let Some(url) = art.art_url(&node.id)
+        {
+            object = object.with_album_art(&url);
         }
         return object;
     }
@@ -334,10 +334,10 @@ pub fn node_to_object(node: &Node, catalog: &Catalog, options: &BrowseOptions<'_
     let mut object = Object::item(&node.id, &node.parent_id, &node.title, class).with_resource(resource);
 
     // Poster: samo ako ga baza stvarno ima (inače bi TV dobio URL koji 404-a).
-    if let Some(art) = options.art {
-        if let Some(url) = art.art_url(&node.id) {
-            object = object.with_album_art(&url);
-        }
+    if let Some(art) = options.art
+        && let Some(url) = art.art_url(&node.id)
+    {
+        object = object.with_album_art(&url);
     }
 
     // Titl ide i kao zaseban resurs — neki klijenti (Kodi, VLC) citaju samo taj oblik.

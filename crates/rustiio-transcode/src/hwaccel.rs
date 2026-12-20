@@ -247,11 +247,11 @@ pub fn decode_args(hw: HwAccel, encoder: Option<&str>) -> Option<Vec<String>> {
     };
     let device = |args: &mut Vec<String>| {
         // VAAPI treba i izlazni uređaj prije ulaza.
-        if let Some(cvor) = vaapi_device() {
-            if !args.iter().any(|value| value == "-vaapi_device") {
-                args.push("-vaapi_device".to_string());
-                args.push(cvor);
-            }
+        if let Some(cvor) = vaapi_device()
+            && !args.iter().any(|value| value == "-vaapi_device")
+        {
+            args.push("-vaapi_device".to_string());
+            args.push(cvor);
         }
     };
     let mut args = Vec::new();

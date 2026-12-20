@@ -466,14 +466,13 @@ pub fn guess_title(stem: &str) -> Query {
 /// `S01E03`, `s1e3`, `1x03` — ista logika kao u `series`, ali bez ovisnosti o njoj.
 fn rustiio_library_series_episode(word: &str) -> bool {
     let lower = word.to_lowercase();
-    if let Some((season, rest)) = lower.split_once('x') {
-        if !season.is_empty()
-            && season.chars().all(|c| c.is_ascii_digit())
-            && !rest.is_empty()
-            && rest.chars().all(|c| c.is_ascii_digit())
-        {
-            return true;
-        }
+    if let Some((season, rest)) = lower.split_once('x')
+        && !season.is_empty()
+        && season.chars().all(|c| c.is_ascii_digit())
+        && !rest.is_empty()
+        && rest.chars().all(|c| c.is_ascii_digit())
+    {
+        return true;
     }
     let Some(start) = lower.find('s') else { return false };
     let rest = &lower[start + 1..];
@@ -496,10 +495,10 @@ fn is_noise(word: &str) -> bool {
         return true;
     }
     // `x265-ELiTE`, `h264-successfulcrab` — grupa je zalijepljena za oznaku kodeka.
-    if let Some((codec, _group)) = word.split_once('-') {
-        if NOISE.contains(&codec) {
-            return true;
-        }
+    if let Some((codec, _group)) = word.split_once('-')
+        && NOISE.contains(&codec)
+    {
+        return true;
     }
     // Kanal/grupa: `[YTS.AM]`, `-ELiTE`, `EZTVx.to`, `www.YTS.MX`.
     // NE gledati samo zavrsetak (`am`/`mx`): tako bi `Dream`, `Team`, `Steam`,

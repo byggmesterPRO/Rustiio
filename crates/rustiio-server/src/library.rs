@@ -82,10 +82,10 @@ pub fn backfill_bit_depth(store: &Store, probe: &rustiio_library::MediaProbe, ff
 /// Ključ uređaja za watch-state: UDN iz DLNA zaglavlja ako ga ima, inače `User-Agent`.
 pub fn device_key(headers: &axum::http::HeaderMap) -> String {
     for name in ["x-av-client-udn", "x-udn", "x-av-client-id"] {
-        if let Some(value) = headers.get(name).and_then(|value| value.to_str().ok()) {
-            if !value.trim().is_empty() {
-                return value.trim().to_string();
-            }
+        if let Some(value) = headers.get(name).and_then(|value| value.to_str().ok())
+            && !value.trim().is_empty()
+        {
+            return value.trim().to_string();
         }
     }
     headers

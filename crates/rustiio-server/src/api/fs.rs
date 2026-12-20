@@ -74,10 +74,10 @@ fn resolve(requested: Option<&str>) -> PathBuf {
 
 /// `~` i prazno → početna mapa korisnika.
 fn expand(path: &str) -> PathBuf {
-    if let Some(rest) = path.strip_prefix("~") {
-        if let Some(home) = home() {
-            return home.join(rest.trim_start_matches(['/', '\\']));
-        }
+    if let Some(rest) = path.strip_prefix("~")
+        && let Some(home) = home()
+    {
+        return home.join(rest.trim_start_matches(['/', '\\']));
     }
     PathBuf::from(path)
 }

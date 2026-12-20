@@ -42,10 +42,10 @@ pub fn build_args(request: &StartRequest<'_>) -> Vec<String> {
 
     // Hardversko dekodiranje: GPU raspakira sliku, pa procesor (ili GPU) enkodira.
     // Bez ovoga CPU radi i dekodiranje i enkodiranje — a to je pola posla.
-    if decision.hardware_decode {
-        if let Some(zastavice) = hwaccel::decode_args(decision.hw, decision.video_encoder.as_deref()) {
-            args.extend(zastavice);
-        }
+    if decision.hardware_decode
+        && let Some(zastavice) = hwaccel::decode_args(decision.hw, decision.video_encoder.as_deref())
+    {
+        args.extend(zastavice);
     }
 
     args.push("-i".to_string());
@@ -185,10 +185,10 @@ fn video_filters(request: &StartRequest<'_>) -> Option<String> {
         // "Invalid argument" (EINVAL) — ne napise ni bajt, a TV vrti krug.
         filters.push(format!("scale={sirina}:{visina}"));
     }
-    if decision.burn_subtitles {
-        if let Some(subtitle) = request.subtitle {
-            filters.push(format!("subtitles={}", escape_filter_path(subtitle)));
-        }
+    if decision.burn_subtitles
+        && let Some(subtitle) = request.subtitle
+    {
+        filters.push(format!("subtitles={}", escape_filter_path(subtitle)));
     }
     if decision.hw == hwaccel::HwAccel::Vaapi {
         filters.push("format=nv12,hwupload".to_string());

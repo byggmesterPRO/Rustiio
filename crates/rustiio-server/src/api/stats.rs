@@ -120,10 +120,10 @@ fn cached_slow(key: &str, measure: fn() -> Value) -> Value {
     static CACHE: OnceLock<Mutex<std::collections::HashMap<String, (Instant, Value)>>> = OnceLock::new();
     let cache = CACHE.get_or_init(|| Mutex::new(std::collections::HashMap::new()));
     let Ok(mut cache) = cache.lock() else { return measure() };
-    if let Some((at, value)) = cache.get(key) {
-        if at.elapsed() < SLOW_CACHE {
-            return value.clone();
-        }
+    if let Some((at, value)) = cache.get(key)
+        && at.elapsed() < SLOW_CACHE
+    {
+        return value.clone();
     }
     let value = measure();
     cache.insert(key.to_string(), (Instant::now(), value.clone()));

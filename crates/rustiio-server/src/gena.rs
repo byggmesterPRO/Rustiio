@@ -93,10 +93,10 @@ impl Registry {
     }
 
     pub fn bump_seq(&self, sid: &str) {
-        if let Ok(mut map) = self.subscriptions.lock() {
-            if let Some(subscription) = map.get_mut(sid) {
-                subscription.seq = subscription.seq.wrapping_add(1);
-            }
+        if let Ok(mut map) = self.subscriptions.lock()
+            && let Some(subscription) = map.get_mut(sid)
+        {
+            subscription.seq = subscription.seq.wrapping_add(1);
         }
     }
 

@@ -40,11 +40,12 @@ pub async fn slusaj(bind: &str, javni: u16, http: u16, https: u16) -> anyhow::Re
                 if let Ok(Ok(n)) = tokio::time::timeout(ZAGLAVLJA_CEKANJE, klijent.peek(&mut buf)).await {
                     let head = String::from_utf8_lossy(&buf[..n]).to_ascii_lowercase();
                     // Preglednik trazi HTML i ne dolazi iz DLNA puta.
-                    if head.contains("accept: text/html") && !head.contains("dlna") {
-                        if let Some(host) = host_zaglavlja(&head) {
-                            preusmjeri(&mut klijent, &host).await;
-                            return;
-                        }
+                    if head.contains("accept: text/html")
+                        && !head.contains("dlna")
+                        && let Some(host) = host_zaglavlja(&head)
+                    {
+                        preusmjeri(&mut klijent, &host).await;
+                        return;
                     }
                 }
             }

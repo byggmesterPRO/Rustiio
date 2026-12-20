@@ -73,10 +73,10 @@ impl<'a> PlaybackEngine<'a> {
         if node.kind == NodeKind::Container || node.kind == NodeKind::Image {
             return None;
         }
-        if let Ok(cache) = self.decisions.lock() {
-            if let Some(hit) = cache.get(&node.path) {
-                return Some(hit.clone());
-            }
+        if let Ok(cache) = self.decisions.lock()
+            && let Some(hit) = cache.get(&node.path)
+        {
+            return Some(hit.clone());
         }
 
         // Bez ffprobe podataka ne mozemo tvrditi da uredjaj ne moze original.

@@ -67,10 +67,10 @@ impl StoreArt {
             }
             // Sezona: isti izbor kao kad se traži poster same sezone — inače bi
             // kartica serije i kartica sezone pokazivale različite slike.
-            if let Some(season) = catalog.get(child) {
-                if let Some(id) = self.poster_from_season(season) {
-                    return Some(id);
-                }
+            if let Some(season) = catalog.get(child)
+                && let Some(id) = self.poster_from_season(season)
+            {
+                return Some(id);
             }
         }
         None
@@ -103,10 +103,10 @@ impl StoreArt {
 impl ArtLookup for StoreArt {
     fn art_url(&self, item_id: &str) -> Option<String> {
         // Video ima poster iz baze; ako ga nema, nastavljamo na mapu/seriju nize.
-        if let Ok(id) = item_id.parse::<i64>() {
-            if self.has_art(id) {
-                return Some(self.url_for(id));
-            }
+        if let Ok(id) = item_id.parse::<i64>()
+            && self.has_art(id)
+        {
+            return Some(self.url_for(id));
         }
         // Serija (`s:slug`) i sezona (`s:slug:2`) nemaju svoj red — poster ide od
         // epizoda. `try_read` namjerno: ako netko upravo piše katalog, bolje bez

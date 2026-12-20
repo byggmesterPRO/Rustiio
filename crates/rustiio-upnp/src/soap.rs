@@ -46,27 +46,21 @@ pub fn parse_args(body: &str) -> HashMap<String, String> {
             }
             Ok(Event::Text(text)) => {
                 if current.is_some() {
-                    if let Ok(value) = text.decode() {
-                        buffer.push_str(&value);
-                    }
+                    buffer.push_str(&text.xml10_content());
                 }
             }
             Ok(Event::GeneralRef(reference)) => {
                 if current.is_some() {
                     match reference.resolve_char_ref() {
                         Ok(Some(ch)) => buffer.push(ch),
-                        Ok(None) => {
-                            if let Ok(name) = reference.decode() {
-                                match name.as_ref() {
-                                    "amp" => buffer.push('&'),
-                                    "lt" => buffer.push('<'),
-                                    "gt" => buffer.push('>'),
-                                    "quot" => buffer.push('"'),
-                                    "apos" => buffer.push('\''),
-                                    _ => {}
-                                }
-                            }
-                        }
+                        Ok(None) => match reference.xml10_content().as_ref() {
+                            "amp" => buffer.push('&'),
+                            "lt" => buffer.push('<'),
+                            "gt" => buffer.push('>'),
+                            "quot" => buffer.push('"'),
+                            "apos" => buffer.push('\''),
+                            _ => {}
+                        },
                         Err(_) => {}
                     }
                 }
@@ -87,11 +81,10 @@ pub fn parse_args(body: &str) -> HashMap<String, String> {
     args
 }
 
-fn local_name(raw: &[u8]) -> String {
-    let text = String::from_utf8_lossy(raw);
-    match text.rsplit_once(':') {
+fn local_name(raw: &str) -> String {
+    match raw.rsplit_once(':') {
         Some((_, local)) => local.to_string(),
-        None => text.to_string(),
+        None => raw.to_string(),
     }
 }
 

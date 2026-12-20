@@ -58,10 +58,12 @@ fn normalize_ip(raw: &str) -> String {
             return host.to_string();
         }
     }
-    if let Some((host, port)) = text.rsplit_once(':') {
-        if !host.contains(':') && !port.is_empty() && port.chars().all(|c| c.is_ascii_digit()) {
-            return host.to_string();
-        }
+    if let Some((host, port)) = text.rsplit_once(':')
+        && !host.contains(':')
+        && !port.is_empty()
+        && port.chars().all(|c| c.is_ascii_digit())
+    {
+        return host.to_string();
     }
     text.to_string()
 }

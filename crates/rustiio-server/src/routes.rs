@@ -1016,10 +1016,10 @@ async fn api_profile_save(
 ) -> Response {
     // U TOML-u se pravila prepoznavanja zovu `match` (serde rename), a sučelje ih šalje
     // kao `rules` — bez ovoga se pravila tiho izgube (polja ostane prazno).
-    if let Some(pravila) = izmjena.get_mut("rules").map(|vrijednost| vrijednost.take()) {
-        if let Some(objekt) = izmjena.as_object_mut() {
-            objekt.entry("match".to_string()).or_insert(pravila);
-        }
+    if let Some(pravila) = izmjena.get_mut("rules").map(|vrijednost| vrijednost.take())
+        && let Some(objekt) = izmjena.as_object_mut()
+    {
+        objekt.entry("match".to_string()).or_insert(pravila);
     }
     let trenutni = {
         let profiles = state.profiles.read().await;
@@ -1083,11 +1083,11 @@ async fn api_profile_reset(State(state): State<AppState>, Path(id): Path<String>
         return (StatusCode::NOT_FOUND, format!("nepoznat profil: {id}")).into_response();
     }
     let putanja = state.profiles_dir().join(format!("{id}.toml"));
-    if putanja.exists() {
-        if let Err(error) = std::fs::remove_file(&putanja) {
-            return (StatusCode::INTERNAL_SERVER_ERROR, format!("brisanje {}: {error}", putanja.display()))
-                .into_response();
-        }
+    if putanja.exists()
+        && let Err(error) = std::fs::remove_file(&putanja)
+    {
+        return (StatusCode::INTERNAL_SERVER_ERROR, format!("brisanje {}: {error}", putanja.display()))
+            .into_response();
     }
     let broj = state.reload_profiles().await;
     info!(profile = %id, file = %putanja.display(), "profil vracen na ugradena pravila");

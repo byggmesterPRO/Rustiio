@@ -249,12 +249,11 @@ pub fn key_of(words: &[String]) -> String {
 
 /// Je li token godina (`2019`) i vrati je.
 pub fn year_of(token: &str) -> Option<u32> {
-    if token.len() == 4 {
-        if let Ok(year) = token.parse::<u32>() {
-            if (1900..=2099).contains(&year) {
-                return Some(year);
-            }
-        }
+    if token.len() == 4
+        && let Ok(year) = token.parse::<u32>()
+        && (1900..=2099).contains(&year)
+    {
+        return Some(year);
     }
     None
 }
@@ -322,14 +321,14 @@ fn find_episode_marker(words: &[String]) -> Option<(usize, Option<u32>, Option<u
         let lower = word.to_lowercase();
 
         // 1x02
-        if let Some((left, right)) = lower.split_once('x') {
-            if !left.is_empty() && !right.is_empty() {
-                if let (Ok(season), Ok(episode)) = (left.parse::<u32>(), right.parse::<u32>()) {
-                    if season <= 40 && episode <= 999 {
-                        return Some((index, Some(season), Some(episode), 1));
-                    }
-                }
-            }
+        if let Some((left, right)) = lower.split_once('x')
+            && !left.is_empty()
+            && !right.is_empty()
+            && let (Ok(season), Ok(episode)) = (left.parse::<u32>(), right.parse::<u32>())
+            && season <= 40
+            && episode <= 999
+        {
+            return Some((index, Some(season), Some(episode), 1));
         }
 
         // S01E02, s01.e02 (već spojeno u jednu riječ)
@@ -347,37 +346,37 @@ fn find_episode_marker(words: &[String]) -> Option<(usize, Option<u32>, Option<u
                 }
             }
             // Samo sezona: S01 (ali ne "S01E" ni riječ tipa "Series")
-            if let Ok(season) = rest.parse::<u32>() {
-                if season <= 40 && rest.len() <= 2 {
-                    // Epizoda može stajati iza: `S01.E02`, `S01 Episode 5`, `S01 E05`.
-                    let episode = episode_after_season(&words[index + 1..]);
-                    return Some((index, Some(season), episode, 1));
-                }
+            if let Ok(season) = rest.parse::<u32>()
+                && season <= 40
+                && rest.len() <= 2
+            {
+                // Epizoda može stajati iza: `S01.E02`, `S01 Episode 5`, `S01 E05`.
+                let episode = episode_after_season(&words[index + 1..]);
+                return Some((index, Some(season), episode, 1));
             }
         }
 
         // E02 (bez sezone — sezona se traži u mapi iznad)
-        if let Some(episode_text) = lower.strip_prefix('e') {
-            if let Ok(episode) = episode_text.parse::<u32>() {
-                if episode <= 999 {
-                    return Some((index, None, Some(episode), 1));
-                }
-            }
+        if let Some(episode_text) = lower.strip_prefix('e')
+            && let Ok(episode) = episode_text.parse::<u32>()
+            && episode <= 999
+        {
+            return Some((index, None, Some(episode), 1));
         }
 
         // "Episode 3", "Ep. 3", "Sezona 2"
         let word_lower = lower.trim_end_matches('.');
-        if word_lower == "episode" || word_lower == "ep" || word_lower == "e" {
-            if let Some(Ok(episode)) = words.get(index + 1).map(|next| next.parse::<u32>()) {
-                return Some((index, None, Some(episode), 2));
-            }
+        if (word_lower == "episode" || word_lower == "ep" || word_lower == "e")
+            && let Some(Ok(episode)) = words.get(index + 1).map(|next| next.parse::<u32>())
+        {
+            return Some((index, None, Some(episode), 2));
         }
-        if word_lower == "season" || word_lower == "sezona" || word_lower == "saison" {
-            if let Some(Ok(season)) = words.get(index + 1).map(|next| next.parse::<u32>()) {
-                // Broj iza "Season" je sezona, epizoda (ako je) ide dalje iza njega.
-                let episode = episode_after_season(&words[(index + 2).min(words.len())..]);
-                return Some((index, Some(season), episode, 2));
-            }
+        if (word_lower == "season" || word_lower == "sezona" || word_lower == "saison")
+            && let Some(Ok(season)) = words.get(index + 1).map(|next| next.parse::<u32>())
+        {
+            // Broj iza "Season" je sezona, epizoda (ako je) ide dalje iza njega.
+            let episode = episode_after_season(&words[(index + 2).min(words.len())..]);
+            return Some((index, Some(season), episode, 2));
         }
     }
     None
@@ -390,24 +389,25 @@ fn episode_after_season(words: &[String]) -> Option<u32> {
         let lower = words[index].to_lowercase();
         let lower = lower.trim_end_matches('.').to_string();
         // `E05`
-        if let Some(digits) = lower.strip_prefix('e') {
-            if let Ok(episode) = digits.parse::<u32>() {
-                if episode <= 999 {
-                    return Some(episode);
-                }
-            }
+        if let Some(digits) = lower.strip_prefix('e')
+            && let Ok(episode) = digits.parse::<u32>()
+            && episode <= 999
+        {
+            return Some(episode);
         }
         // `Episode 5` / `Epizoda 5` — broj stoji u sljedećoj riječi.
-        if ["episode", "epizoda", "epizode", "ep"].contains(&lower.as_str()) {
-            if let Some(Ok(episode)) = words.get(index + 1).map(|next| next.parse::<u32>()) {
-                return Some(episode);
-            }
+        if ["episode", "epizoda", "epizode", "ep"].contains(&lower.as_str())
+            && let Some(Ok(episode)) = words.get(index + 1).map(|next| next.parse::<u32>())
+        {
+            return Some(episode);
         }
         // Goli broj (`S01 05`), ali ne godina i ne oznaka kvalitete.
-        if let Ok(number) = lower.parse::<u32>() {
-            if number <= 999 && is_year(&lower).is_none() && !is_junk(&lower) {
-                return Some(number);
-            }
+        if let Ok(number) = lower.parse::<u32>()
+            && number <= 999
+            && is_year(&lower).is_none()
+            && !is_junk(&lower)
+        {
+            return Some(number);
         }
         index += 1;
     }
@@ -504,12 +504,12 @@ pub fn episode_number_hint(raw: &str) -> Option<u32> {
     let words = words_of(&strip_brackets(raw));
     for word in &words {
         let digits: String = word.chars().take_while(|ch| ch.is_ascii_digit()).collect();
-        if !digits.is_empty() && word.len() == digits.len() {
-            if let Ok(number) = digits.parse::<u32>() {
-                if number <= 999 {
-                    return Some(number);
-                }
-            }
+        if !digits.is_empty()
+            && word.len() == digits.len()
+            && let Ok(number) = digits.parse::<u32>()
+            && number <= 999
+        {
+            return Some(number);
         }
     }
     None

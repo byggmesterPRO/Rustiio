@@ -356,11 +356,11 @@ fn context_of(catalog: &Catalog, node: &Node, parsed: &ParsedName) -> Context {
     }
 
     // Ako ni mapa ne pomaže, uzmi njezino ime (očišćeno od smeća) kao naziv serije.
-    if context.title.is_empty() {
-        if let Some(parent) = catalog.get(&node.parent_id) {
-            let cleaned = naming::parse(&parent.title);
-            context.title = if cleaned.title.is_empty() { parent.title.clone() } else { cleaned.title };
-        }
+    if context.title.is_empty()
+        && let Some(parent) = catalog.get(&node.parent_id)
+    {
+        let cleaned = naming::parse(&parent.title);
+        context.title = if cleaned.title.is_empty() { parent.title.clone() } else { cleaned.title };
     }
     if parsed.season.is_some() {
         context.season = parsed.season;
@@ -442,10 +442,10 @@ fn detach(catalog: &mut Catalog, root_id: &str, gone: &HashSet<String>) {
         let Some(node) = catalog.get(&id) else { continue };
         let children: Vec<String> = node.children.clone();
         let kept: Vec<String> = children.iter().filter(|child| !gone.contains(*child)).cloned().collect();
-        if kept.len() != children.len() {
-            if let Some(node) = catalog.get_mut(&id) {
-                node.children = kept;
-            }
+        if kept.len() != children.len()
+            && let Some(node) = catalog.get_mut(&id)
+        {
+            node.children = kept;
         }
         ids.extend(children.into_iter().filter(|child| !gone.contains(child)));
     }

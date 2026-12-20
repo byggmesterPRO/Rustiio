@@ -541,13 +541,12 @@ pub fn poster_by_id(
 ) -> Option<Found> {
     // Galerija ima plakate s glasovima zajednice; `poster_path` je često
     // nečija tuđa slika (glazbeni omot, zastava, fan uradak bez glasova).
-    if let Some((hash, glasova)) = gallery_best_poster(agent, kind, id, api_key) {
-        if glasova >= 1
-            && let Some(found) = image_as_found(agent, &hash, width, Source::Tmdb)
-        {
-            tracing::info!(kind, id, glasova, "plakat iz galerije zapisa");
-            return Some(found);
-        }
+    if let Some((hash, glasova)) = gallery_best_poster(agent, kind, id, api_key)
+        && glasova >= 1
+        && let Some(found) = image_as_found(agent, &hash, width, Source::Tmdb)
+    {
+        tracing::info!(kind, id, glasova, "plakat iz galerije zapisa");
+        return Some(found);
     }
     let zapis = detail(agent, kind, id, api_key)?;
     let hash = zapis.poster_hash?;

@@ -308,10 +308,10 @@ fn node_for(item: &ItemRow, catalog: &Catalog) -> Node {
     };
     // U ravnom popisu (rezultati pretrage) epizoda mora nositi i ime serije — unutar
     // sezone dovoljna je oznaka `S01E03`, ali u pretrazi `S01E03` ništa ne kaže.
-    if let Some(series) = item.series.as_deref().filter(|series| !series.is_empty()) {
-        if let (Some(season), Some(episode)) = (item.season, item.episode) {
-            node.title = format!("{series} S{season:02}E{episode:02}");
-        }
+    if let Some(series) = item.series.as_deref().filter(|series| !series.is_empty())
+        && let (Some(season), Some(episode)) = (item.season, item.episode)
+    {
+        node.title = format!("{series} S{season:02}E{episode:02}");
     }
     node
 }
