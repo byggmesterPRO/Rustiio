@@ -3,6 +3,7 @@
 [![CI](https://github.com/fvaha/Rustiio/actions/workflows/ci.yml/badge.svg)](https://github.com/fvaha/Rustiio/actions/workflows/ci.yml)
 [![License: GPL v3](https://img.shields.io/badge/license-GPL--3.0-blue.svg)](LICENSE)
 [![Rust 1.89+](https://img.shields.io/badge/rust-1.89%2B-orange.svg)](Cargo.toml)
+[![Listed on Rustyard](https://rustyard.store/badge.svg)](https://rustyard.store/apps/rustiio/)
 
 A DLNA/UPnP media server written in Rust. It turns a folder tree into a Digital Media
 Server that TVs, consoles, phones, VLC and Kodi can browse and play from — shipped as a
